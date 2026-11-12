@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Http\Requests\MasterItem\MasterItemCreateRequest;
 use App\Http\Requests\MasterItem\MasterItemUpdateRequest;
 use App\Http\Resources\MasterItem\MasterItemCollection;
-use App\Http\Resources\MasterItem\MasterItemResource;
 use App\Services\MasterItemService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
@@ -26,7 +25,7 @@ class MasterItemController extends Controller
 
         $masterItem = $this->service->create($data, $user);
 
-        return (new MasterItemResource($masterItem))->response()->setStatusCode(201);
+        return (new MasterItemCollection(collect([$masterItem])))->response()->setStatusCode(201);
     }
 
     public function update($id, MasterItemUpdateRequest $request)
@@ -36,7 +35,7 @@ class MasterItemController extends Controller
 
         $masterItem = $this->service->update($id, $data, $user);
 
-        return (new MasterItemResource($masterItem))->response()->setStatusCode(200);
+        return (new MasterItemCollection(collect([$masterItem])))->response()->setStatusCode(200);
     }
 
     public function findById($id)
@@ -44,7 +43,7 @@ class MasterItemController extends Controller
         Auth::user();
         $masterItem = $this->service->findById($id);
 
-       return (new MasterItemResource($masterItem))->response()->setStatusCode(200);
+        return (new MasterItemCollection(collect([$masterItem])))->response()->setStatusCode(200);
     }
 
     public function getAll()
@@ -61,7 +60,7 @@ class MasterItemController extends Controller
 
         $masterItem = $this->service->getItemByItemType($itemType);
 
-         return (new MasterItemCollection($masterItem))->response()->setStatusCode(200);
+        return (new MasterItemCollection($masterItem))->response()->setStatusCode(200);
     }
 
     public function getItemByFlagStatus($flagStatus)
@@ -78,7 +77,9 @@ class MasterItemController extends Controller
 
         $mItemGasIsi = $this->service->getMItemGasIsi();
 
-        return (new MasterItemResource($mItemGasIsi))->response()->setStatusCode(200);
+        return (new MasterItemCollection($mItemGasIsi))
+                    ->response()
+                    ->setStatusCode(200);
     }
 
     public function getMItemGas() {
@@ -95,6 +96,7 @@ class MasterItemController extends Controller
 
         $masterItem = $this->service->inactiveItem($id, $user);
 
-        return (new MasterItemResource($masterItem))->response()->setStatusCode(200);
+        return (new MasterItemCollection(collect([$masterItem])))->response()->setStatusCode(200);
     }
 }
+

@@ -167,7 +167,7 @@ class MasterItemService
     public function getMItemGasIsi() {
         $mItemGasIsi = $this->repository->getMItemGasIsi();
 
-        if(!$mItemGasIsi) {
+        if(!$mItemGasIsi || $mItemGasIsi->isEmpty()) {
             throw new HttpResponseException(response()->json([
                 'error' => 'NO_DATA_FOUND_FOR_ITEM_GAS_ISI'
             ])->setStatusCode(404));

@@ -143,11 +143,8 @@ class StockItemTest extends TestCase
         $this->seed([UserSeeder::class, CategoryItemSeeder::class,  AssetOwnerSeeder::class,
                             MasterItemSeeder::class, StockItemSeeder::class, AssetSeeder::class]);
 
-        $filledGas = MasterItem::where('item_name', 'GAS LPG 3KG ISI')->first();
 
-        $emptyGas  = MasterItem::where('item_name', 'GAS LPG 3KG KOSONG')->first();
-
-        $response = $this->get('api/stockitems/display/'.$filledGas->id.'/'.$emptyGas->id,
+        $response = $this->get('api/stockitems/displayStock',
         [
             'Authorization' => 'test'
         ])->assertStatus(status: 200)

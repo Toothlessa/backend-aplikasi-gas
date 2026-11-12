@@ -51,7 +51,7 @@ class MasterItemRepository
 
     public function getMItemGasIsi()
     {
-        return MasterItem::where('item_name', 'GAS LPG 3KG ISI' )->first();
+        return MasterItem::where('item_name', 'GAS LPG 3KG ISI')->get();
     }
 
     public function getLastSequenceByCategoryId($categoryId)

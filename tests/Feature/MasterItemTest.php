@@ -37,11 +37,13 @@ class MasterItemTest extends TestCase
                     ->assertStatus(201)
                     ->assertJson([
                         "data" => [
-                            'item_name'          => 'GAS LPG 3KG ISI',
-                            'item_type'          => 'ITEM',
-                            'category_id'        => $category->id,
-                            'cost_of_goods_sold' => 16000,
-                            'selling_price'      => 19000,
+                            [
+                                'item_name'          => 'GAS LPG 3KG ISI',
+                                'item_type'          => 'ITEM',
+                                'category_id'        => $category->id,
+                                'cost_of_goods_sold' => 16000,
+                                'selling_price'      => 19000,
+                            ]
                         ]
                     ]);
     }
@@ -70,13 +72,15 @@ class MasterItemTest extends TestCase
                     ->assertStatus(201)
                     ->assertJson([
                         "data" => [
-                            'item_name'          => 'GAS LPG 3KG KOSONG',
-                            'item_type'          => 'ASSET',
-                            'owner_id'           => $owner->id,
-                            'owner_name'         => $owner->name,
-                            'category_id'        => $category->id,
-                            'cost_of_goods_sold' => 16000,
-                            'selling_price'      => 19000,
+                            [
+                                'item_name'          => 'GAS LPG 3KG KOSONG',
+                                'item_type'          => 'ASSET',
+                                'owner_id'           => $owner->id,
+                                'owner_name'         => $owner->name,
+                                'category_id'        => $category->id,
+                                'cost_of_goods_sold' => 16000,
+                                'selling_price'      => 19000,
+                            ]
                         ]
                     ]);
     }
@@ -102,11 +106,13 @@ class MasterItemTest extends TestCase
         ])->assertStatus(201)
         ->assertJson([
             'data' => [
-                'item_name'          => 'Air Mineral'.$i,
-                'item_type'          => 'ITEM',
-                'category_id'        => $category->id,
-                'cost_of_goods_sold' => 3000,
-                'selling_price'      => 5000,
+                [
+                    'item_name'          => 'Air Mineral'.$i,
+                    'item_type'          => 'ITEM',
+                    'category_id'        => $category->id,
+                    'cost_of_goods_sold' => 3000,
+                    'selling_price'      => 5000,
+                ]
             ]
         ]);
         }
@@ -257,10 +263,12 @@ class MasterItemTest extends TestCase
         ])->assertStatus(200)
         ->assertJson([
            'data' => [
-                'item_name'          => 'GAS LPG 3KG ISI',
-                'cost_of_goods_sold' => 5000,
-                'selling_price'      => 10000,
+                [
+                    'item_name'          => 'GAS LPG 3KG ISI',
+                    'cost_of_goods_sold' => 5000,
+                    'selling_price'      => 10000,
                 ]
+            ]
         ]);
     }
 
@@ -342,11 +350,13 @@ class MasterItemTest extends TestCase
         ])->assertStatus(status: 200)
         ->assertJson([
            'data' => [
-                'item_name'          => 'Indomie Goreng',
-                'item_type'          => 'ITEM',
-                'category_id'        => $category->id,
-                'cost_of_goods_sold' => 3000,
-                'selling_price'      => 3500,
+                [
+                    'item_name'          => 'Indomie Goreng',
+                    'item_type'          => 'ITEM',
+                    'category_id'        => $category->id,
+                    'cost_of_goods_sold' => 3000,
+                    'selling_price'      => 3500,
+                ]
             ]
         ]);
     }
@@ -441,9 +451,11 @@ class MasterItemTest extends TestCase
         ])->assertStatus(200)
         ->assertJson([
             'data' => [
-                'item_name'     => 'GAS LPG 3KG ISI',
-                'cost_of_goods_sold' => 16000,
-                'selling_price'      => 19000,
+                [
+                    'item_name'     => 'GAS LPG 3KG ISI',
+                    'cost_of_goods_sold' => 16000,
+                    'selling_price'      => 19000,
+                ]
             ]
         ]);
     }
@@ -463,7 +475,9 @@ class MasterItemTest extends TestCase
         ])->assertStatus(200)
         ->assertJson([
             'data' => [
-                'active_flag' => 'N',
+                [
+                    'active_flag' => 'N',
+                ]
             ]
         ]);
 
