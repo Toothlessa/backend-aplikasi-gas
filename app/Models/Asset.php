@@ -15,10 +15,12 @@ class Asset extends Model
     protected $keyType = "int";
     public $timestamps = true;
     public $incrementing = true;
+
     protected $fillable = [
         'owner_id',
         'item_id',
         'quantity',
+        'flag',
         'cogs',
         'selling_price',
         'description',
@@ -26,18 +28,42 @@ class Asset extends Model
         'updated_by',
     ];
 
-    public function asset_owner(): BelongsTo {
+    protected $appends = [
+        'flag',
+    ];
+
+    public function assetOwner(): BelongsTo
+    {
         return $this->belongsTo(AssetOwner::class, "owner_id", "id");
     }
 
-    public function master_item(): BelongsTo
+    public function asset_owner(): BelongsTo
+    {
+        return $this->assetOwner();
+    }
+
+    public function masterItem(): BelongsTo
     {
         return $this->belongsTo(MasterItem::class, 'item_id', 'id');
     }
 
+    public function master_item(): BelongsTo
+    {
+        return $this->masterItem();
+    }
+
+    public function getFlagAttribute(): string
+    {
+        if (!empty($this->attributes['flag'])) {
+            return $this->attributes['flag'];
+        }
+
+        return $this->quantity < 0 ? 'KELUAR' : 'MASUK';
+    }
+
     public function getCogsPerUnitAttribute(): float
     {
-        return $this->quantity ? $this->cogs * $this->quantity : 0;
+        return $this->quantity ? $this->cogs / $this->quantity : 0;
     }
 
     public function getSellingPricePerUnitAttribute(): float
@@ -45,5 +71,14 @@ class Asset extends Model
         return $this->quantity ? $this->selling_price / $this->quantity : 0;
     }
 
-
+    protected function casts(): array
+    {
+        return [
+            'owner_id'      => 'integer',
+            'item_id'       => 'integer',
+            'quantity'      => 'integer',
+            'cogs'          => 'integer',
+            'selling_price' => 'integer',
+        ];
+    }
 }

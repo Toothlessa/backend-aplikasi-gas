@@ -70,5 +70,4 @@ class MasterItemRepository
     {
         return MasterItem::where('item_code', $itemCode)->exists();
     }
-
 }

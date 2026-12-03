@@ -15,6 +15,20 @@ class ReceivablePaymentService
         $this->receivablePaymentRepository = $receivablePaymentRepository;
     }
 
+    public function createPayment(array $data)
+    {
+        $receivablePaymentData = [
+            'payment_date'   => $data['payment_date'] ?? Carbon::now(),
+            'receivable_id'  => $data['receivable_id'],
+            'amount'         => (int) $data['amount'],
+            'payment_method' => $data['payment_method'],
+            'description'    => $data['description'] ?? null,
+            'created_by'     => $data['created_by'] ?? null,
+        ];
+
+        return $this->receivablePaymentRepository->createReceivablePayment($receivablePaymentData);
+    }
+
     public function autoCreateReceivablePaymentFromTransaction($data){
         
         #transform data receivable payment

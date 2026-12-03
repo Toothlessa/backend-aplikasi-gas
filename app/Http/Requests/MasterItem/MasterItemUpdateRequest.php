@@ -31,11 +31,6 @@ class MasterItemUpdateRequest extends FormRequest
                 'required',
                 Rule::enum(ItemType::class),
             ],
-            'owner_id' => [
-                'nullable',
-                'exists:asset_owners,id',
-                'required_if:item_type,' . ItemType::ASSET->value,
-            ],
             'category_id'        => ['required', 'numeric'],
             'cost_of_goods_sold' => ['required', 'numeric', 'min:0'],
             'selling_price'      => ['required', 'numeric', 'min:0'],

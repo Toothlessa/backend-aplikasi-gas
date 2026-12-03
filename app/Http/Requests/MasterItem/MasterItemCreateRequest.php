@@ -33,11 +33,6 @@ class MasterItemCreateRequest extends FormRequest
                 'required',
                 Rule::enum(ItemType::class),
             ],
-            'owner_id' => [
-                'nullable',
-                'exists:asset_owners,id',
-                'required_if:item_type,' . ItemType::ASSET->value,
-            ],
             'category_id'        => ['required'],
             'cost_of_goods_sold' => ['required'],
             'selling_price'      => ['required'],

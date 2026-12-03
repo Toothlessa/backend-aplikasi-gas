@@ -21,7 +21,6 @@ class StockItemGetDetailResource extends JsonResource
             'item_code' =>$this->item_code,
             'category' =>$this->category,
             'stock' =>$this->stock,
-            'owner_name' => $this->owner_name,
             'created_at' => date("d F Y h:i:s", strtotime($this->created_at)),
         ];
     }

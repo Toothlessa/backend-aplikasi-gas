@@ -16,6 +16,7 @@ class SearchSeeder extends Seeder
         for ($i = 0; $i < 20; $i++) {
             Customer::create([
                 'customer_name' => 'test ' .$i,
+                'customer_type' => "RT",
                 'nik'=> '3271' .$i,
                 'email'=> 'test' .$i. '@gmail.com',
                 'address'=> 'Jl. Ledeng Sindang Sari ' .$i,

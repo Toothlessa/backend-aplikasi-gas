@@ -15,8 +15,6 @@ class MasterItemResource extends JsonResource
             'item_name'         => $this->item_name,
             'item_code'         => $this->item_code,
             'item_type'         => $this->item_type,
-            'owner_id'          => $this->owner_id,
-            'owner_name'        => $this->assetOwner?->name,
             'category_id'       => $this->category_id,
             'category_name'     => $this->categoryItem->name,
             'in_stock'          => $this->in_stock,

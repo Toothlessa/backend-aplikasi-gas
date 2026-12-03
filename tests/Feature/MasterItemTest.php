@@ -2,10 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Models\AssetOwner;
 use App\Models\CategoryItem;
 use App\Models\MasterItem;
-use Database\Seeders\AssetOwnerSeeder;
 use Database\Seeders\CategoryItemSeeder;
 use Database\Seeders\MasterItemSearchSeeder;
 use Database\Seeders\MasterItemSeeder;
@@ -52,15 +50,12 @@ class MasterItemTest extends TestCase
     {
         $this->seed([UserSeeder::class,
                     CategoryItemSeeder::class,
-                    AssetOwnerSeeder::class,
         ]);
         $category = CategoryItem::query()->first();
-        $owner = AssetOwner::query()->first();
 
         $payload = [
             'item_name'          => 'GAS LPG 3KG KOSONG',
             'item_type'          => 'ASSET',
-            'owner_id'           => $owner->id,
             'category_id'        => $category->id,
             'cost_of_goods_sold' => 16000,
             'selling_price'      => 19000,
@@ -75,8 +70,6 @@ class MasterItemTest extends TestCase
                             [
                                 'item_name'          => 'GAS LPG 3KG KOSONG',
                                 'item_type'          => 'ASSET',
-                                'owner_id'           => $owner->id,
-                                'owner_name'         => $owner->name,
                                 'category_id'        => $category->id,
                                 'cost_of_goods_sold' => 16000,
                                 'selling_price'      => 19000,
@@ -146,7 +139,7 @@ class MasterItemTest extends TestCase
         ]);
     }
 
-    public function testCreateOwnerIdNotFound()
+    public function testCreateCategoryItemNotFound()
     {
         $this->seed([UserSeeder::class,
                      CategoryItemSeeder::class,
@@ -167,36 +160,6 @@ class MasterItemTest extends TestCase
         ])->assertStatus(404)
         ->assertJson([
             "error" => 'CATEGORY_ITEM_NOT_FOUND'
-        ]);
-    }
-
-    public function testCreateOwnerIdIsRequiredForAsset()
-    {
-        $this->seed([UserSeeder::class,
-                     CategoryItemSeeder::class,
-        ]);
-        $category = CategoryItem::query()->first();
-
-        $payload = [
-            'item_name'          => 'GAS LPG 3KG KOSONG',
-            'item_type'          => 'ASSET',
-            'owner_id'           => '',
-            'category_id'        => $category->id,
-            'cost_of_goods_sold' => 16000,
-            'selling_price'      => 19000,
-        ];
-
-        $this->post('/api/masteritems',
-        $payload,
-        [
-            'Authorization' => 'test'
-        ])->assertStatus(400)
-        ->assertJson([
-            "errors" => [
-                'owner_id' => [
-                    'The owner id field is required when item type is ASSET.'
-                ]
-            ]
         ]);
     }
 

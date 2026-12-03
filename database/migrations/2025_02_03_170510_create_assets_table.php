@@ -16,8 +16,9 @@ return new class extends Migration
             $table->foreignId("owner_id")->constrained("asset_owners");
             $table->foreignId("item_id")->constrained("master_items");
             $table->integer("quantity")->nullable(false);
-            $table->integer("cogs")->nullable(false);
-            $table->integer("selling_price")->nullable(false);
+            $table->string("flag", 10)->default("MASUK");
+            $table->integer("cogs")->nullable()->default(0);
+            $table->integer("selling_price")->nullable()->default(0);
             $table->string("description", 100)->nullable();
             $table->integer("created_by")->nullable();
             $table->integer("updated_by")->nullable();

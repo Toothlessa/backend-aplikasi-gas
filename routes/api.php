@@ -6,7 +6,9 @@ use App\Http\Controllers\CategoryItemController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DebtController;
 use App\Http\Controllers\MasterItemController;
+use App\Http\Controllers\ReceivableController;
 use App\Http\Controllers\StockItemController;
+use App\Http\Controllers\TitipTabungController;
 use App\Http\Controllers\TransactionController;
 use App\Http\Controllers\UserController;
 use App\Http\Middleware\ApiAuthMiddleware;
@@ -111,6 +113,20 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
 
     /*
     |--------------------------------------------------------------------------
+    | Receivables
+    |--------------------------------------------------------------------------
+    */
+    Route::prefix('receivables')->controller(ReceivableController::class)->group(function () {
+        Route::get('/', 'getAll');
+        Route::get('summary', 'getSummary');
+        Route::get('outstanding', 'getOutstanding');
+        Route::get('customer/{customerId}', 'getByCustomerId')->whereNumber('customerId');
+        Route::get('{id}', 'getById')->whereNumber('id');
+        Route::post('{id}/payments', 'addPayment')->whereNumber('id');
+    });
+
+    /*
+    |--------------------------------------------------------------------------
     | Asset Owners
     |--------------------------------------------------------------------------
     */
@@ -150,6 +166,25 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
         Route::patch('{id}', 'update')->whereNumber('id');
         Route::delete('{id}', 'delete')->whereNumber('id');
         Route::patch('{id}/inactive', 'inactiveOwner')->whereNumber('id');
+    });
+
+    /*
+    |--------------------------------------------------------------------------
+    | Titip Tabung
+    |--------------------------------------------------------------------------
+    */
+    Route::prefix('titip-tabung')->controller(TitipTabungController::class)->group(function () {
+        Route::get('/', 'index');
+        Route::post('/', 'store');
+        Route::get('ringkasan', 'ringkasan');
+        Route::get('{id}', 'show')->whereNumber('id');
+        Route::put('{id}', 'update')->whereNumber('id');
+        Route::delete('{id}', 'destroy')->whereNumber('id');
+        Route::post('{id}/pengambilan', 'storePengambilan')->whereNumber('id');
+        Route::post('{id}/pengambilan/{pengambilanId}/void', 'voidPengambilan')
+            ->whereNumber('id')
+            ->whereNumber('pengambilanId');
+        Route::post('{id}/batalkan', 'batalkan')->whereNumber('id');
     });
 
 });

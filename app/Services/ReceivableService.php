@@ -165,6 +165,73 @@ class ReceivableService
         });
     }
 
+    public function getAll(?string $status = null, ?int $customerId = null)
+    {
+        return $this->receivableRepository->getAll($status, $customerId);
+    }
+
+    public function getByCustomerId(int $customerId)
+    {
+        return $this->receivableRepository->getByCustomerId($customerId);
+    }
+
+    public function getOutstanding(?int $customerId = null)
+    {
+        return $this->receivableRepository->getOutstanding($customerId);
+    }
+
+    public function getSummary(): array
+    {
+        return $this->receivableRepository->getSummary();
+    }
+
+    public function addPayment(int $receivableId, array $data, $user)
+    {
+        return DB::transaction(function () use ($receivableId, $data, $user) {
+            $receivable = $this->getReceivableById($receivableId);
+
+            if ($receivable->status === 'PAID' || $receivable->remaining_amount <= 0) {
+                throw new HttpResponseException(response()->json([
+                    'error' => 'RECEIVABLE_ALREADY_PAID',
+                ], 400));
+            }
+
+            $paymentAmount = (int) $data['amount'];
+
+            if ($paymentAmount > $receivable->remaining_amount) {
+                throw new HttpResponseException(response()->json([
+                    'error' => 'AMOUNT_EXCEEDS_REMAINING_BALANCE',
+                    'message' => 'Payment amount exceeds remaining balance of ' . $receivable->remaining_amount,
+                ], 400));
+            }
+
+            # Create payment record
+            $this->receivablePaymentService->createPayment([
+                'receivable_id'  => $receivable->id,
+                'amount'         => $paymentAmount,
+                'payment_method' => $data['payment_method'],
+                'description'    => $data['description'] ?? ('Pembayaran ' . $receivable->invoice_number),
+                'created_by'     => $user->id,
+            ]);
+
+            # Update receivable paid_amount & status
+            $newPaidAmount = $receivable->paid_amount + $paymentAmount;
+            $newStatus = ($newPaidAmount >= $receivable->total_amount) ? 'PAID' : 'PARTIAL';
+
+            $this->receivableRepository->updateReceivableTransaction($receivable, [
+                'paid_amount' => $newPaidAmount,
+                'status'      => $newStatus,
+                'updated_by'  => $user->id,
+            ]);
+
+            return $receivable->fresh([
+                'customer',
+                'receivableItems.masterItem',
+                'receivablePayment',
+            ]);
+        });
+    }
+
     public function getReceivableById($id)
     {
         $receivable = $this->receivableRepository->getReceivableById($id);

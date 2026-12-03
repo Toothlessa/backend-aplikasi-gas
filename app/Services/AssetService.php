@@ -2,130 +2,132 @@
 
 namespace App\Services;
 
+use App\Models\Asset;
 use App\Repositories\AssetRepository;
-use App\Repositories\StockItemRepository;
-use App\Repositories\MasterItemRepository;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class AssetService
 {
-    protected $repository;
-    protected $assetOwnerService;
-    protected $masterItemService;
+    protected AssetRepository $repository;
+    protected AssetOwnerService $assetOwnerService;
+    protected MasterItemService $masterItemService;
 
-    public function __construct(    AssetRepository $repository,
-                                    AssetOwnerService $assetOwnerService,
-                                    MasterItemService $masterItemService
-                                 )
-    {
+    public function __construct(
+        AssetRepository $repository,
+        AssetOwnerService $assetOwnerService,
+        MasterItemService $masterItemService
+    ) {
         $this->repository = $repository;
         $this->assetOwnerService = $assetOwnerService;
-        $this->masterItemService  = $masterItemService;
+        $this->masterItemService = $masterItemService;
     }
 
-    public function create($data, $user) {
-        #validate data
-        $assetOwner = $this->assetOwnerService->findById($data["owner_id"]);
-        $masterItem = $this->masterItemService->findById($data['item_id']);
-
-        $asset = [
-            # Frontend Input
-            'quantity'          => $data['quantity'],
-            'cogs'              => $data['cogs'],
-            'selling_price'     => $data['selling_price'],
-            'description'       => $data['description'],
-            # Backend Process and Validate
-            'owner_id'          => $assetOwner->id,
-            'item_id'           => $masterItem->id,
-            'created_by'        => $user->id,
-        ];
-
-        return $this->repository->create($asset);
-    }
-
-    public function update($id, $data, $user)
+    public function create(array $data, $user): Asset
     {
-        # Validate Data
-        $asset      = $this->findById($id);
-        $assetOwner = $this->assetOwnerService->findById($data["owner_id"]);
-        $masterItem = $this->masterItemService->findById($data['item_id']);
+        return DB::transaction(function () use ($data, $user) {
+            $assetOwner = $this->assetOwnerService->findById((int) $data['owner_id']);
+            $masterItem = $this->masterItemService->findById((int) $data['item_id']);
 
-        $newAsset = [
-            # Frontend Input
-            'quantity'          => $data['quantity'],
-            'cogs'              => $data['cogs'],
-            'selling_price'     => $data['selling_price'],
-            'description'       => $data['description'],
-            # Backend Process and Validate
-            'owner_id'          => $assetOwner->id,
-            'item_id'       => $masterItem->id,
-            'updated_by'    => $user->id,
-        ];
+            $flag = $data['flag'] ?? $data['type'] ?? null;
+            $quantity = $this->resolveQuantity((int) $data['quantity'], $flag);
+            $normalizedFlag = $quantity < 0 ? 'KELUAR' : 'MASUK';
 
-        return $this->repository->update($asset, $newAsset);
+            $asset = [
+                'owner_id'      => $assetOwner->id,
+                'item_id'       => $masterItem->id,
+                'quantity'      => $quantity,
+                'cogs'          => isset($data['cogs']) && $data['cogs'] !== null && $data['cogs'] !== '' ? (int) $data['cogs'] : 0,
+                'selling_price' => isset($data['selling_price']) && $data['selling_price'] !== null && $data['selling_price'] !== '' ? (int) $data['selling_price'] : 0,
+                'description'   => $data['description'] ?? null,
+                'created_by'    => $user->id,
+            ];
+
+            if (Schema::hasColumn('assets', 'flag')) {
+                $asset['flag'] = $normalizedFlag;
+            }
+
+            return $this->repository->create($asset);
+        });
     }
 
-    public function findById($id)
+    public function update(int $id, array $data, $user): Asset
+    {
+        return DB::transaction(function () use ($id, $data, $user) {
+            $asset      = $this->findById($id);
+            $assetOwner = $this->assetOwnerService->findById((int) $data['owner_id']);
+            $masterItem = $this->masterItemService->findById((int) $data['item_id']);
+
+            $flag = $data['flag'] ?? $data['type'] ?? null;
+            $quantity = $this->resolveQuantity((int) $data['quantity'], $flag);
+            $normalizedFlag = $quantity < 0 ? 'KELUAR' : 'MASUK';
+
+            $newAsset = [
+                'owner_id'      => $assetOwner->id,
+                'item_id'       => $masterItem->id,
+                'quantity'      => $quantity,
+                'cogs'          => isset($data['cogs']) && $data['cogs'] !== null && $data['cogs'] !== '' ? (int) $data['cogs'] : 0,
+                'selling_price' => isset($data['selling_price']) && $data['selling_price'] !== null && $data['selling_price'] !== '' ? (int) $data['selling_price'] : 0,
+                'description'   => $data['description'] ?? null,
+                'updated_by'    => $user->id,
+            ];
+
+            if (Schema::hasColumn('assets', 'flag')) {
+                $newAsset['flag'] = $normalizedFlag;
+            }
+
+            return $this->repository->update($asset, $newAsset);
+        });
+    }
+
+    public function resolveQuantity(int $quantity, ?string $flag = null): int
+    {
+        $normalized = strtoupper(trim((string) $flag));
+
+        if (in_array($normalized, ['KELUAR', 'OUT', '-'], true)) {
+            return -abs($quantity);
+        }
+
+        if (in_array($normalized, ['MASUK', 'IN', '+'], true)) {
+            return abs($quantity);
+        }
+
+        return $quantity;
+    }
+
+    public function findById(int $id): Asset
     {
         $asset = $this->repository->findById($id);
 
-        if(!$asset) {
+        if (!$asset) {
             throw new HttpResponseException(response()->json([
-                "error" => "ASSET_NOT_FOUND"
-            ])->setStatusCode(404));
+                'error' => 'ASSET_NOT_FOUND'
+            ], 404));
         }
 
         return $asset;
     }
 
-    public function getSummaryAssetByOwner()
+    public function getSummaryAssetByOwner(): Collection
     {
-        $summaryAssetByOwner = $this->repository->getSummaryAssetByOwner();
-
-        if(!$summaryAssetByOwner) {
-            throw new HttpResponseException(response()->json([
-                "error" => "SUMMARY_ASSET_OWNER_NOT_FOUND"
-            ])->setStatusCode(404));
-        }
-
-        return $summaryAssetByOwner;
-
+        return $this->repository->getSummaryAssetByOwner();
     }
 
-    public function getDetailAsset($ownerId, $itemId)
+    public function getDetailAsset(int $ownerId, int $itemId): EloquentCollection
     {
-        $detailAsset = $this->repository->getDetailAsset($ownerId, $itemId);
-
-        if(!$detailAsset) {
-            throw new HttpResponseException(response()->json([
-                "error" => "DETAIL_ASSET_NOT_FOUND"
-            ])->setStatusCode(404));
-        }
-
-        return $detailAsset;
+        return $this->repository->getDetailAsset($ownerId, $itemId);
     }
 
-    public function getSummaryAssetByItemId($itemId)
+    public function getSummaryAssetByItemId(int $itemId): int
     {
-        $summaryAssetByItemId = $this->repository->getSummaryAssetByItemId($itemId);
-
-        if(!$summaryAssetByItemId) {
-            // throw new HttpResponseException(response()->json([
-            //     "error" => "SUMMARY_ASSET_NOT_FOUND"
-            // ])->setStatusCode(404));
-            return 0;
-        }
-
-        return $summaryAssetByItemId;
+        return $this->repository->getSummaryAssetByItemId($itemId);
     }
 
-    public function getEmptyGasStock() {
-        $asset = $this->repository->getEmptyGasStock();
-
-        if($asset) {
-            return 0;
-        }
-
-        return $asset;
+    public function getEmptyGasStock(): int
+    {
+        return $this->repository->getEmptyGasStock();
     }
 }
