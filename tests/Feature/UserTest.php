@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Database\Seeders\UserSeeder;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class UserTest extends TestCase
@@ -305,6 +306,57 @@ class UserTest extends TestCase
         $newUser = User::where('username', 'test0')->first();
         self::assertNotEquals($oldUser->token, $newUser->token); 
        self::assertNull($newUser->token);
+    }
+
+    public function testUpdatePasswordIsHashed()
+    {
+        $this->seed([UserSeeder::class]);
+        $oldUser = User::where('username', 'test0')->first();
+        $newPassword = 'passwordBaru123';
+
+        $this->patch('/api/users/current', [
+             'username'     => $oldUser->username,
+             'password'     => $newPassword,
+             'email'        => $oldUser->email,
+             'phone'        => 123412,
+        ],
+        [
+            'Authorization' => 'test'
+        ])->assertStatus(200);
+
+        $newUser = User::where('username', 'test0')->first();
+
+        self::assertNotEquals($newPassword, $newUser->password);
+        self::assertTrue(Hash::check($newPassword, $newUser->password));
+    }
+
+    public function testLoginAfterPasswordUpdate()
+    {
+        $this->seed([UserSeeder::class]);
+        $oldUser = User::where('username', 'test0')->first();
+        $newPassword = 'passwordBaru456';
+
+        $this->patch('/api/users/current', [
+             'username'     => $oldUser->username,
+             'password'     => $newPassword,
+             'email'        => $oldUser->email,
+        ],
+        [
+            'Authorization' => 'test'
+        ])->assertStatus(200);
+
+        $this->post('/api/users/login', [
+            'email'    => $oldUser->email,
+            'password' => $newPassword,
+        ])->assertStatus(200);
+
+        $this->post('/api/users/login', [
+            'email'    => $oldUser->email,
+            'password' => 'test',
+        ])->assertStatus(401)
+        ->assertJson([
+            'error' => 'EMAIL_PASSWORD_WRONG'
+        ]);
     }
 
     public function testLogoutFailed(){

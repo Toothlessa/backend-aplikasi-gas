@@ -56,6 +56,10 @@ class UserService
             $user->email = $data['email'];
         }
 
+        if (isset($data['password']) && $data['password'] !== '') {
+            $data['password'] = $this->hashingPassword($data['password']);
+        }
+
         $user = $this->repository->update($user, $data);
 
         return $user;
