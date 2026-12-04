@@ -43,7 +43,6 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
         Route::get('/all', 'getAll');
         Route::get('{id}', 'get')->whereNumber('id');
         Route::put('{id}', 'update')->whereNumber('id');
-        Route::delete('{id}', 'delete')->whereNumber('id');
 
         Route::patch('{id}/inactive', 'inactiveCustomer')->whereNumber('id');
         Route::post('import-csv', 'importCsv');

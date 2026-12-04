@@ -36,7 +36,7 @@ class AssetOwnerService
         }
 
         $newAssetOwner = array_merge($data, [
-            'updated_by' => $user->idl
+            'updated_by' => $user->id
         ]);
 
         return $this->repository->update($assetOwner, $newAssetOwner);

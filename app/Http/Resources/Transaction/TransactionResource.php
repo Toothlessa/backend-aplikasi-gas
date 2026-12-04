@@ -15,7 +15,6 @@ class TransactionResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        \Log::info("TransactionResource receivables: ", ['data' => $this->receivables]);
     return [
             'id' => $this->id,
             'trx_number' => $this->trx_number,
