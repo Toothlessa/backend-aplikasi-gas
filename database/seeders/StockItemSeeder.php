@@ -21,6 +21,7 @@ class StockItemSeeder extends Seeder
             'cogs' => 5000,
             'selling_price' => 10000,
             'prev_stock_id'=> 0,            // 'created_by' => $user->id,
+            'movement_type'=> 'PURCHASE',
         ]);
     }
 }

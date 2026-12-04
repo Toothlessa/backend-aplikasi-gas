@@ -94,14 +94,14 @@ class StockItemRepository
     public function getFilledGasStock() {
         return DB::table('stock_items as si')
             ->join('master_items as mi', 'mi.id', '=', 'si.item_id')
-            ->where('mi.item_name', 'GAS LPG 3KG ISI')
+            ->where('mi.gas_role', 'FILLED')
             ->sum('si.stock');
     }
 
     public function getFilledLpg3KgStockUntilYesterday() {
         return DB::table('stock_items as si')
             ->join('master_items as mi', 'mi.id', '=' ,'si.item_id')
-            ->where('mi.item_name', 'GAS LPG 3KG ISI')
+            ->where('mi.gas_role', 'FILLED')
             ->whereDate('si.created_at', '<', Carbon::today())
             ->sum('si.stock');
     }

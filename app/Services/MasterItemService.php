@@ -32,6 +32,7 @@ class MasterItemService
                 'item_name'          => $data['item_name'],
                 'item_code'          => $item_code,
                 'item_type'          => $data['item_type'],
+                'gas_role'           => $this->resolveGasRole($data['item_name']),
                 'category_id'        => $data['category_id'],
                 'cost_of_goods_sold' => $data['cost_of_goods_sold'],
                 'selling_price'      => $data['selling_price'],
@@ -60,6 +61,7 @@ class MasterItemService
                 'item_name'             => $data['item_name'],
                 'item_code'             => $masterItem->item_code,
                 'item_type'             => $data['item_type'],
+                'gas_role'              => $this->resolveGasRole($data['item_name']),
                 'category_id'           => $data['category_id'],
                 'cost_of_goods_sold'    => $data['cost_of_goods_sold'],
                 'selling_price'         => $data['selling_price'],
@@ -68,6 +70,15 @@ class MasterItemService
 
             return $this->repository->update($masterItem, $newMasterItem);
         });
+    }
+
+    private function resolveGasRole(string $itemName): ?string
+    {
+        return match ($itemName) {
+            'GAS LPG 3KG ISI'    => 'FILLED',
+            'GAS LPG 3KG KOSONG' => 'EMPTY',
+            default              => null,
+        };
     }
 
     public function generateItemCode($categoryId)

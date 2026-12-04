@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StockItem\StockItemAdjustmentRequest;
 use App\Http\Requests\StockItem\StockItemCreateRequest;
 use App\Http\Requests\StockItem\StockItemInputRequest;
 use App\Http\Resources\StockItem\StockItemGetCollection;
@@ -26,6 +27,17 @@ class StockItemController extends Controller
         $data = $this->service->createNewStock(
                                         $itemId,
                                         $request->validated()['stock']);
+
+        return new StockItemResource($data);
+    }
+
+    public function createAdjustment($itemId, StockItemAdjustmentRequest $request)
+    {
+        Auth::user();
+        $data = $this->service->createAdjustment(
+                                        $itemId,
+                                        (int) $request->validated()['quantity'],
+                                        $request->validated()['reason']);
 
         return new StockItemResource($data);
     }

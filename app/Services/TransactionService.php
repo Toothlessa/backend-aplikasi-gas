@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\StockMovementType;
 use App\Enums\TransactionType;
 use App\Repositories\TransactionRepository;
 use Carbon\Carbon;
@@ -102,7 +103,8 @@ class TransactionService
                 $itemId,
                 $salesQuantity,
                 $amount,
-                $cogs
+                $cogs,
+                StockMovementType::SALE
             );
 
             # get new stock id 
@@ -131,6 +133,9 @@ class TransactionService
 
             # create transaction
             $transaction = $this->repository->create($dataTransaction);
+
+            # only allowed in-place ledger update: attach transaction id on create
+            $this->stockItemService->attachTransaction($newStock, (int) $transaction->id);
 
             Log::info('TransactionService:transaction created', [
                 'transaction_id'    => $transaction->id,
@@ -161,12 +166,15 @@ class TransactionService
                 'transaction_id' => $transaction->id
             ]);
 
-            return $transaction->fresh([
-                'customer',
-                'masterItem',
-                'receivables.receivableItems',
-                'receivables.receivablePayment'
-            ]);
+            return [
+                'transaction' => $transaction->fresh([
+                    'customer',
+                    'masterItem',
+                    'receivables.receivableItems',
+                    'receivables.receivablePayment'
+                ]),
+                'warnings' => $this->buildWarnings([$itemId]),
+            ];
 
         });
 
@@ -201,17 +209,24 @@ class TransactionService
 
             return DB::transaction(function () use ($id, $data) {
 
-                # Get and validate existence data
-                $transaction = $this->getTransactionById($id);
+                # Lock the transaction first, then read stock_id from the locked row
+                $transaction = $this->repository->findByIdForUpdate($id);
+
+                if (! $transaction) {
+                    throw new HttpResponseException(response()->json([
+                        'error' => 'NOT_FOUND',
+                    ], 404));
+                }
+
                 $customer    = $this->customerService->getCustomerById($data['customer_id']);
                 $masterItem  = $this->masterItemService->findById($data['item_id']);
-                $stock       = $this->stockItemService->findById($transaction->stock_id);
+                $oldStock    = $this->stockItemService->findById($transaction->stock_id);
 
                 Log::debug('TransactionService:updateTransaction master data loaded', [
                     'transaction_id' => $transaction->id,
                     'master_item_id' => $masterItem->id,
                     'customer_id'    => $customer->id,
-                    'stock_id'       => $stock->id,
+                    'stock_id'       => $oldStock->id,
                 ]);
                 /**
                  * Transform data stock
@@ -219,7 +234,8 @@ class TransactionService
                  */
                 $itemId                 = $masterItem->id;
                 $customerId             = $customer->id;
-                $stockId                = $stock->id;
+                $cogs                   = $masterItem->cost_of_goods_sold;
+                $stockId                = $oldStock->id;
                 $salesQuantity          = $this->resolveStockDirection(TransactionType::SALES, $data['quantity']);
                 $transactionQuantity    = $this->resolveStockDirection(TransactionType::TRANSACTION, $data['quantity']);
                 $amount                 = $data['amount'];
@@ -227,6 +243,32 @@ class TransactionService
 
                 $paymentMethod          = $data['payment_method'];
                 $paidAmount             = $data['paid_amount'];
+
+                $oldItemId              = (int) $transaction->item_id;
+                $oldQuantity            = (int) $transaction->quantity;
+                $stockAffecting         = $oldItemId !== (int) $itemId
+                                            || $oldQuantity !== (int) $data['quantity'];
+                $warnings               = [];
+
+                if ($stockAffecting) {
+                    $this->stockItemService->createSaleReversal($oldStock);
+
+                    $newSale = $this->stockItemService->autoStockFromTransaction(
+                        $itemId,
+                        $salesQuantity,
+                        $amount,
+                        $cogs,
+                        StockMovementType::SALE,
+                        (int) $transaction->id
+                    );
+
+                    $stockId = $newSale->id;
+
+                    $warnings = $this->buildWarnings([
+                        $itemId,
+                        (int) $oldStock->item_id,
+                    ]);
+                }
 
                 /**
                  * Prepare transaction payload
@@ -247,22 +289,6 @@ class TransactionService
 
                 Log::debug('TransactionService:updateTransaction transaction record updated', [
                     'transaction_id' => $transaction->id,
-                ]);
-
-                /**
-                 * Update stock
-                 * - Sales direction → stock decreases (negative)
-                 */
-                $newStock = [
-                    'item_id' => $itemId,
-                    'stock'   => $salesQuantity,
-                ];
-
-                $this->stockItemService->updateStock($stockId, $newStock);
-
-                Log::debug('TransactionService:updateTransaction stock updated', [
-                    'stock_id'  => $stockId,
-                    'new_stock' => $newStock['stock'],
                 ]);
 
                 /**
@@ -290,12 +316,15 @@ class TransactionService
                  * Return fresh transaction with all relations reloaded,
                  * identical shape to createTransaction so TransactionResource works correctly.
                  */
-                return $transaction->fresh([
-                    'customer',
-                    'masterItem',
-                    'receivables.receivableItems',
-                    'receivables.receivablePayment',
-                ]);
+                return [
+                    'transaction' => $transaction->fresh([
+                        'customer',
+                        'masterItem',
+                        'receivables.receivableItems',
+                        'receivables.receivablePayment',
+                    ]),
+                    'warnings' => $warnings,
+                ];
             });
 
         } catch (\Throwable $e) {
@@ -427,6 +456,26 @@ class TransactionService
 
             return $trxNumber;
         });
+    }
+
+    private function buildWarnings(array $itemIds): array
+    {
+        $warnings = [];
+
+        foreach (array_unique(array_map('intval', $itemIds)) as $itemId) {
+            $stockAfter = (int) $this->stockItemService->getStockByItemId($itemId);
+
+            if ($stockAfter < 0) {
+                $warnings[] = [
+                    'code'        => 'STOCK_NEGATIVE',
+                    'item_id'     => $itemId,
+                    'stock_after' => $stockAfter,
+                    'message'     => "Stock for item {$itemId} is negative ({$stockAfter}).",
+                ];
+            }
+        }
+
+        return $warnings;
     }
 
     private function resolveStockDirection(TransactionType $type, int $quantity): int

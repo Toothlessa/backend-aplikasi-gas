@@ -26,6 +26,11 @@ class TransactionRepository
         return Transaction::find($id);
     }
 
+    public function findByIdForUpdate(int $id): ?Transaction
+    {
+        return Transaction::query()->whereKey($id)->lockForUpdate()->first();
+    }
+
     public function getTransactionByDate($date)
     {
 

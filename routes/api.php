@@ -73,6 +73,7 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
     */
     Route::prefix('stockitems')->controller(StockItemController::class)->group(function () {
         Route::post('{itemId}', 'createNewStock')->whereNumber('itemId');
+        Route::post('{itemId}/adjustments', 'createAdjustment')->whereNumber('itemId');
         Route::put('{id}', 'updateStock')->whereNumber('id');
 
         Route::get('current', 'getCurrentStock');
