@@ -9,12 +9,23 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use RuntimeException;
 
 abstract class TestCase extends BaseTestCase
 {
+    protected function assertSafeTestDatabase(string $databaseName): void
+    {
+        if (! str_ends_with($databaseName, '_test')) {
+            throw new RuntimeException(
+                "database \"{$databaseName}\" bukan database test (harus berakhiran _test); test dihentikan agar data tidak terhapus."
+            );
+        }
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
+        $this->assertSafeTestDatabase((string) DB::connection()->getDatabaseName());
         DB::delete("delete from users");
         DB::delete("delete from receivable_payments");
         DB::delete("delete from receivable_items");
