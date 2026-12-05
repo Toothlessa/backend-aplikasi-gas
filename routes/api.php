@@ -13,6 +13,7 @@ use App\Http\Controllers\StockItemController;
 use App\Http\Controllers\TitipTabungController;
 use App\Http\Controllers\TransactionController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\PengirimanController;
 use App\Http\Middleware\ApiAuthMiddleware;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Route;
@@ -208,6 +209,23 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
         Route::post('{id}/pengambilan/{pengambilanId}/void', 'voidPengambilan')
             ->whereNumber('id')
             ->whereNumber('pengambilanId')
+            ->middleware('role:admin');
+        Route::post('{id}/batalkan', 'batalkan')->whereNumber('id')->middleware('role:admin');
+    });
+
+    /*
+    |--------------------------------------------------------------------------
+    | Pengiriman (Kirim)
+    |--------------------------------------------------------------------------
+    */
+    Route::prefix('pengiriman')->controller(PengirimanController::class)->group(function () {
+        Route::get('/', 'index');
+        Route::post('/', 'store');
+        Route::get('{id}', 'show')->whereNumber('id');
+        Route::post('{id}/pemenuhan', 'storePemenuhan')->whereNumber('id');
+        Route::post('{id}/pemenuhan/{pemenuhanId}/void', 'voidPemenuhan')
+            ->whereNumber('id')
+            ->whereNumber('pemenuhanId')
             ->middleware('role:admin');
         Route::post('{id}/batalkan', 'batalkan')->whereNumber('id')->middleware('role:admin');
     });

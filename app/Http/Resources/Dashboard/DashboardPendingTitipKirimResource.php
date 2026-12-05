@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Dashboard;
 
+use App\Models\Pengiriman;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -9,14 +10,22 @@ class DashboardPendingTitipKirimResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $isPengiriman = $this->resource instanceof Pengiriman;
+        $type = $isPengiriman ? 'KIRIM' : 'TITIP';
+        $tanggal = $isPengiriman ? $this->tanggal_kirim : $this->tanggal_titip;
+        $jumlahDiambil = $isPengiriman ? (int) $this->jumlah_terkirim : (int) $this->jumlah_diambil;
+
         return [
+            'uid' => "{$type}-{$this->id}",
+            'type' => $type,
             'id' => $this->id,
-            'tanggal_titip' => $this->tanggal_titip?->format('Y-m-d'),
+            'transaction_id' => $this->transaction_id,
+            'tanggal_titip' => $tanggal?->format('Y-m-d'),
             'status' => $this->status?->value,
             'jumlah' => (int) $this->jumlah,
-            'jumlah_diambil' => (int) $this->jumlah_diambil,
+            'jumlah_diambil' => $jumlahDiambil,
             'sisa' => $this->sisa,
-            'biaya' => $this->biaya,
+            'biaya' => $isPengiriman ? 0 : $this->biaya,
             'catatan' => $this->catatan,
             'customer' => $this->customer ? [
                 'id' => $this->customer->id,

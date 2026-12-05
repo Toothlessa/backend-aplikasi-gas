@@ -3,7 +3,8 @@
 > Persistent project knowledge for the **Gas Business Management Application** backend.
 > This document describes the implementation **as it exists in the repository** and is intended as context for future coding sessions.
 >
-> - **Verified against:** current working tree (analysed 2026-12-04)
+> - **Verified against:** current working tree (analysed 2026-12-05)
+> - **Latest pass:** append-only stock ledger, stock adjustments, `gas_role`, role-based access, token expiry, rate limiting, CORS, and production deployment.
 > - **Scope:** `app/`, `routes/`, `database/migrations/`, `database/seeders/`, `database/factories/`, `config/`, `tests/`, `composer.json`
 > - **Rule:** Anything not present in the source is marked as *not implemented* rather than assumed.
 > - **No application source code was modified when producing this document.**
@@ -23,6 +24,8 @@
 9. [Important dependencies](#9-important-dependencies)
 10. [Known issues and technical debt](#10-known-issues-and-technical-debt)
 11. [Important considerations before modifying existing code](#11-important-considerations-before-modifying-existing-code)
+12. [Design decisions](#12-design-decisions)
+13. [Repository status and production deployment](#13-repository-status-and-production-deployment)
 
 ---
 
@@ -32,10 +35,10 @@ This repository is the **REST API backend** for a gas distribution / retail busi
 
 It manages, as implemented:
 
-- Users and token-based login.
+- Users, role-based access, and token-based login.
 - Customers (with CSV import).
 - Item categories and master items.
-- Filled-gas stock movements (signed stock ledger).
+- Filled-gas stock movements (signed, append-only ledger with adjustments).
 - Sales transactions (which automatically create receivables).
 - Receivables, receivable line items, and partial/full payments.
 - A legacy debt ledger.
@@ -87,7 +90,10 @@ app/
 ├── Enums/
 │   ├── ItemType.php                 # ITEM, ASSET, PRODUCT, CONSUMABLE, SERVICE
 │   ├── StatusTitipTabung.php        # dititipkan, sebagian, selesai, dibatalkan + helpers
+│   ├── StockMovementType.php        # OPENING, PURCHASE, SALE, SALE_REVERSAL, ADJUSTMENT
 │   └── TransactionType.php          # transaction, sales, return, adjustment
+├── Console/Commands/
+│   └── CreateAdminCommand.php        # php artisan app:create-admin
 ├── Models/
 │   ├── Asset.php, AssetOwner.php, CategoryItem.php, Customer.php,
 │   ├── Debt.php, MasterItem.php, Receivable.php, ReceivableItem.php,
@@ -120,14 +126,17 @@ routes/
 └── api(backup).php                   # dead/stale copy, NOT loaded
 
 database/
-├── migrations/                       # 14 active migrations
+├── migrations/                       # 19 active migrations
 ├── seeders/                          # demo seeders + Master/*FixedSeeder
-├── factories/                        # TitipTabungFactory, UserFactory, CustomerFactory
-└── docs/backlog.md                   # untracked product backlog (Indonesian)
+└── factories/                        # TitipTabungFactory, UserFactory, CustomerFactory
+
+docs/
+├── BACKEND_ARCHITECTURE.md
+└── BACKLOG.md                        # product backlog (Indonesian)
 
 config/                               # cors.php, auth.php, database.php, etc.
 tests/
-├── Feature/                          # 12 integration suites
+├── Feature/                          # 15 integration suites
 └── Unit/                             # StatusTitipTabungTest, TestDatabaseGuardTest
 backup/                               # stale migration copies, not loaded
 ```
@@ -144,16 +153,17 @@ Notes:
 
 | Table | Created by migration | Important columns | Notes |
 |---|---|---|---|
-| `users` | `2024_02_01_040821_create_table_users.php` | `username` (unique), `password`, `email` (unique), `phone`, `token` (unique, nullable), `expiresIn`, `created_by`, `updated_by` | Password hashed on register; token stored plaintext |
+| `users` | `2024_02_01_040821_create_table_users.php` + `2026_12_04_000003_add_security_fields_to_users_table.php` | `username` (unique), `password`, `email` (unique), `phone`, `token` (unique, nullable), `expiresIn`, `token_expires_at` (indexed), `role` (default `operator`), `created_by`, `updated_by` | Password hashed on register/update/admin creation; token stored plaintext; expiry enforced by middleware |
 | `customers` | `2024_11_28_055505_create_customers_table.php` | `customer_name`, `customer_type`, `nik` (unique), `email`, `address`, `phone`, `active_flag`, `inactive_date` | Nik unique |
 | `asset_owners` | `2024_12_01_040820_create_asset_owners_table.php` | `name` (unique), `active_flag`, `inactive_date` | |
 | `category_items` | `2024_12_01_040821_create_category_items_table.php` | `name` (unique), `prefix` (unique), `active_flag`, `inactive_date` | Prefix used to generate item code |
-| `master_items` | `2024_12_01_040822_create_master_items_table.php` | `item_name` (unique), `item_code` (unique), `item_type`, `category_id` FK, `cost_of_goods_sold`, `selling_price`, `active_flag` | `item_type` cast to `ItemType` enum |
-| `stock_items` | `2024_12_02_053230_create_stock_items_table.php` | `item_id` FK, `stock`, `cogs`, `selling_price`, `prev_stock_id` (bigint, no FK) | Signed ledger; current stock = SUM(stock) |
-| `transactions` | `2025_01_12_105339_create_transactions_table.php` | `trx_number` (unique), `quantity`, `amount`, `total`, `description`, `item_id` FK, `stock_id` FK, `customer_id` FK | `total` auto = amount × quantity |
+| `master_items` | `2024_12_01_040822_create_master_items_table.php` + `2026_12_04_000002_add_gas_role_to_master_items.php` | `item_name` (unique), `item_code` (unique), `item_type`, `gas_role` (`FILLED`/`EMPTY`, nullable), `category_id` FK, `cost_of_goods_sold`, `selling_price`, `active_flag` | `item_type` cast to `ItemType` enum; `gas_role` drives filled/empty stock queries |
+| `stock_items` | `2024_12_02_053230_create_stock_items_table.php` + `2026_12_04_000001_add_movement_type_to_stock_items.php` | `item_id` FK, `stock`, `cogs`, `selling_price`, `prev_stock_id` (bigint, no FK), `movement_type`, `reason` (max 100), `transaction_id` (indexed, no FK) | Signed, append-only ledger; current stock = SUM(stock) |
+| `transactions` | `2025_01_12_105339_create_transactions_table.php` | `trx_number` (unique), `quantity`, `amount`, `total`, `description`, `item_id` FK, `stock_id` FK, `customer_id` FK | `total` auto = amount × quantity; `stock_id` points at the current `SALE` stock row |
 | `debts` | `2025_01_26_173035_create_debts_table.php` | `customer_id` FK, `description`, `amount_pay`, `total` | Legacy/parallel ledger |
 | `assets` | `2025_02_03_170510_create_assets_table.php` | `owner_id` FK, `item_id` FK, `quantity`, `flag`, `cogs`, `selling_price`, `description` | Signed quantity for MASUK/KELUAR |
 | `sessions` | `2025_06_13_180521_create_sessions_table.php` | Laravel session columns | Present but unused by token auth |
+| `cache`, `cache_locks` | `2026_12_04_000004_create_cache_tables.php` | Laravel cache columns | Supports database cache/rate-limiter storage |
 | `receivables` | `2026_02_03_143415_create_receivables_table.php` | `customer_id` FK, `invoice_number` (unique), `status`, `invoice_date`, `due_date`, `total_amount`, `paid_amount`, `remaining_amount`, `source_type`, `source_id` | Polymorphic source |
 | `receivable_items` | `2026_02_03_143419_create_receivable_item_table.php` | `receivable_id` FK, `item_id` FK, `qty`, `price`, `subtotal` | `subtotal` auto = price × qty |
 | `receivable_payments` | `2026_02_03_143420_create_receivable_payments_table.php` | `receivable_id` FK, `payment_date`, `amount`, `payment_method`, `description` | |
@@ -182,8 +192,9 @@ Notes:
 - Appended accessor `in_stock` (`sum(stock) < 3 ? 'N' : 'Y'`)
 
 **StockItem** (`app/Models/StockItem.php`)
-- `transaction()` → HasMany `Transaction.stock_id`
+- `transaction()` → HasMany `Transaction.stock_id` (a transaction points at its current `SALE` row)
 - `masteritem()` → BelongsTo
+- Casts `movement_type` to `StockMovementType`; `transaction_id` is indexed but has no relation method/FK.
 
 **Transaction** (`app/Models/Transaction.php`)
 - `masterItem()`, `customer()`, `stockItem()` → BelongsTo
@@ -222,7 +233,7 @@ Notes:
 ### 3.3 Constraints, casts, and hooks
 
 - Unique constraints: `users.username`, `users.email`, `users.token`, `customers.nik`, `category_items.name`, `category_items.prefix`, `master_items.item_name`, `master_items.item_code`, `transactions.trx_number`, `receivables.invoice_number`.
-- No DB foreign keys on `created_by`, `updated_by`, `prev_stock_id` (plain integers).
+- No DB foreign keys on `created_by`, `updated_by`, `prev_stock_id` (plain integers). `stock_items.transaction_id` is intentionally an indexed integer without an FK to avoid a circular FK with `transactions.stock_id`.
 - Money columns are `integer` (rupiah), except `titip_tabung.biaya` (`decimal(15,2)`).
 - Soft deletes: only `titip_tabung`.
 - `Blameable` trait (`app/Models/Traits/Blameable.php`) sets `created_by` on create and `updated_by` on update when `auth()->check()`.
@@ -237,18 +248,20 @@ All endpoints are under **`/api`**. Unless noted, authentication is required via
 
 | Method | Endpoint | Controller method | Service | Purpose |
 |---|---|---|---|---|
-| POST | `/api/users` | `UserController@register` | `UserService@register` | Register a user |
-| POST | `/api/users/login` | `UserController@login` | `UserService@login` | Login, returns new token |
+| POST | `/api/users/login` | `UserController@login` | `UserService@login` | Login, rotates token; rate-limited |
+
+`POST /api/users` is **not public** anymore: it is an admin-only authenticated endpoint.
 
 ### 4.2 Authenticated routes
 
 #### Users
 
-| Method | Endpoint | Controller method | Service |
-|---|---|---|---|
-| GET | `/api/users/current` | `UserController@get` | — (`Auth::user()`) |
-| PATCH | `/api/users/current` | `UserController@update` | `UserService@update` |
-| DELETE | `/api/users/logout` | `UserController@logout` | `UserService@logout` |
+| Method | Endpoint | Controller method | Service | Notes |
+|---|---|---|---|---|
+| POST | `/api/users` | `UserController@register` | `UserService@register` | Admin-only; role defaults to `operator`, accepts `admin`/`operator` |
+| GET | `/api/users/current` | `UserController@get` | — (`Auth::user()`) | |
+| PATCH | `/api/users/current` | `UserController@update` | `UserService@update` | Hashes new password when supplied |
+| DELETE | `/api/users/logout` | `UserController@logout` | `UserService@logout` | Clears token and expiry |
 
 #### Customers
 
@@ -259,7 +272,6 @@ All endpoints are under **`/api`**. Unless noted, authentication is required via
 | GET | `/api/customers/all` | `CustomerController@getAll` | `CustomerService@getAllCustomer` |
 | GET | `/api/customers/{id}` | `CustomerController@get` | `CustomerService@getCustomerById` |
 | PUT | `/api/customers/{id}` | `CustomerController@update` | `CustomerService@update` |
-| DELETE | `/api/customers/{id}` | **`CustomerController@delete` (method does NOT exist)** | — |
 | PATCH | `/api/customers/{id}/inactive` | `CustomerController@inactiveCustomer` | `CustomerService@inactiveCustomer` |
 | POST | `/api/customers/import-csv` | `CustomerController@importCsv` | `CustomerService@importCsv` |
 
@@ -282,10 +294,13 @@ All endpoints are under **`/api`**. Unless noted, authentication is required via
 | Method | Endpoint | Controller method | Service |
 |---|---|---|---|
 | POST | `/api/stockitems/{itemId}` | `StockItemController@createNewStock` | `StockItemService@createNewStock` |
+| POST | `/api/stockitems/{itemId}/adjustments` | `StockItemController@createAdjustment` | `StockItemService@createAdjustment` |
 | PUT | `/api/stockitems/{id}` | `StockItemController@updateStock` | `StockItemService@updateStock` |
 | GET | `/api/stockitems/current` | `StockItemController@getCurrentStock` | `StockItemService@getCurrentStock` |
 | GET | `/api/stockitems/detail/{itemId}` | `StockItemController@getDetailStock` | `StockItemService@getDetailStockByItem` |
 | GET | `/api/stockitems/displayStock` | `StockItemController@getDisplayStock` | `StockItemService@getDisplayStock` |
+
+`POST /api/stockitems/{itemId}/adjustments` is admin-only and accepts `quantity` (non-zero integer, signed) plus `reason` (required, max 100). `PUT /api/stockitems/{id}` is admin-only; it rejects `SALE`, `SALE_REVERSAL`, and `ADJUSTMENT` rows with 422.
 
 #### Transactions
 
@@ -299,6 +314,8 @@ All endpoints are under **`/api`**. Unless noted, authentication is required via
 | GET | `/api/transactions/chart/top-customer` | `TransactionController@getTopCustomer` | `TransactionService@getTopCustomer` |
 
 `{date?}` defaults to `Carbon::today()` in the route definition.
+
+`POST /api/transactions` and `PATCH /api/transactions/{id}` return a transaction resource plus a top-level `warnings` array. Warnings are emitted when stock after a movement is below zero (`STOCK_NEGATIVE`); they do not block the transaction.
 
 #### Debts
 
@@ -375,6 +392,10 @@ List query params (`TitipTabungIndexRequest`): `status`, `tanggal_dari`, `tangga
 - Single resource: `{ "data": { ... } }` via `JsonResource`.
 - Collection: `{ "data": [ ... ] }` via `ResourceCollection`.
 - Paginated collection: Laravel paginator adds `links` and `meta` alongside `data`.
+- Stock movement result: `{ "data": { "stock": <signed integer> } }`.
+- Transaction create/update: `{ "data": { ... }, "warnings": [ ... ] }`.
+  - Warning shape: `{ "code": "STOCK_NEGATIVE", "item_id": 1, "stock_after": -3, "message": "..." }`.
+  - Transaction create returns 201; update returns 200.
 - Error examples actually used across modules:
   - `{ "error": "CUSTOMER_NOT_FOUND" }`
   - `{ "errors": "OWNER_NOT_FOUND" }`
@@ -397,11 +418,11 @@ Files: `app/Http/Controllers/`.
 
 | Controller | Responsibility | Notes |
 |---|---|---|
-| `UserController` | register, login, current user, update, logout | `/register` public; login public |
-| `CustomerController` | CRUD-ish + search + CSV import | **`delete` method missing** although route exists |
+| `UserController` | register, login, current user, update, logout | login public; register admin-only (`role:admin`) |
+| `CustomerController` | create/update/search + CSV import + deactivate | delete route is no longer registered |
 | `MasterItemController` | master items, filtered lookups, deactivate | wraps single model in `collect([$model])` |
-| `StockItemController` | manual stock input, update, current/detail/display stock | |
-| `TransactionController` | create/update sales, reports | |
+| `StockItemController` | purchase input, adjustment, legacy update, current/detail/display stock | adjustment and legacy update are admin-only |
+| `TransactionController` | create/update sales, reports | create 201/update 200, both add `warnings` |
 | `DebtController` | legacy debt ledger | |
 | `ReceivableController` | list/detail/outstanding/summary/payments | |
 | `AssetOwnerController` | owners CRUD/deactivate | |
@@ -415,12 +436,12 @@ Files: `app/Http/Controllers/`.
 
 | Service | Responsibilities |
 |---|---|
-| `UserService` | register (hash password, generate UUID token), login (Hash check, rotate token), update profile, logout (null token), uniqueness checks |
+| `UserService` | register (hash password, generate UUID token + expiry, default role), login (Hash check, rotate token + expiry), update profile (hash new password), logout (clear token/expiry), uniqueness checks |
 | `CustomerService` | create/update with uniqueness checks, search, deactivate/reactivate, CSV import in a DB transaction |
 | `CategoryItemService` | create/update, delete guard (blocked if items exist), prefix/name uniqueness, deactivate/reactivate |
 | `MasterItemService` | create/update, item-code generation, uniqueness, filtered queries, deactivate/reactivate |
-| `StockItemService` | manual stock creation (initial), update single stock row, aggregate current/detail/display metrics |
-| `TransactionService` | atomic create/update of transaction + stock + receivable; trx number generation; reports |
+| `StockItemService` | append stock movements (`PURCHASE`, `SALE`, `SALE_REVERSAL`, `ADJUSTMENT`), attach transaction id, guard legacy updates, aggregate current/detail/display metrics |
+| `TransactionService` | atomic create/update of transaction + append-only stock ledger + receivable; reversal on stock-affecting edits; negative-stock warnings; trx number generation; reports |
 | `ReceivableService` | auto create/update receivable from transaction, list/detail/summary/outstanding, add payment, invoice generation |
 | `ReceivableItemService` | create/update receivable line item (subtotal via model hook) |
 | `ReceivablePaymentService` | create/update receivable payment |
@@ -449,16 +470,23 @@ Repositories contain Eloquent/`DB::table` queries. Some services bypass them for
 
 ### 6.2 Stock / inventory
 
-`stock_items` is an append-style **signed ledger**; current stock for an item is `SUM(stock)`.
+`stock_items` is a **signed, append-only ledger**; current stock for an item is `SUM(stock)`. Every row records a `movement_type` and optionally a `reason` and `transaction_id`.
 
-- Manual initial stock: `StockItemService::createNewStock` creates a positive row with `prev_stock_id = 0`.
-- Sales: `TransactionService` creates a stock row with negative `stock` (`TransactionType::SALES => -quantity`). The transaction record itself stores positive `quantity`.
-- `StockItemService::updateStock` updates an existing stock row in place (does not append).
+| Movement | Written by | Sign | Notes |
+|---|---|---|---|
+| `OPENING` | — | — | Enum value reserved for opening balances; no code emits it yet (backlog) |
+| `PURCHASE` | `POST /api/stockitems/{itemId}` | positive `stock` | Manual incoming stock; `prev_stock_id = 0`, `transaction_id = null` |
+| `SALE` | transaction create/edit | negative `stock` | `transaction_id` is attached immediately after the transaction row is created |
+| `SALE_REVERSAL` | stock-affecting transaction edit | positive (`-original.stock`) | Reverses the previous `SALE`; keeps the original `transaction_id` |
+| `ADJUSTMENT` | `POST /api/stockitems/{itemId}/adjustments` | signed non-zero | Admin-only; `reason` required (max 100); `transaction_id = null` |
+
+- `StockItemService::autoStockFromTransaction` sets `prev_stock_id` to the latest stock row for the item; `createNewStock` deliberately uses `0` to mark manual purchase input.
+- The only legitimate in-place ledger update is `attachTransaction` on a newly-created `SALE` row during transaction creation. Legacy `PUT /api/stockitems/{id}` can still edit `PURCHASE`/`OPENING` rows but rejects `SALE`, `SALE_REVERSAL`, and `ADJUSTMENT` with 422; its removal is in the backlog.
 - `getCurrentStock` aggregates by item/category.
-- `getDetailStockByItem` returns up to 3 rows where `prev_stock_id = 0` for the item.
+- `getDetailStockByItem` returns up to 3 rows where `prev_stock_id = 0`; it is purchase-input history, **not** a complete ledger history.
 - `getDisplayStock` computes:
-  - `running_stock` = sum of stock for item named `GAS LPG 3KG ISI`
-  - `gas_owned` = sum of asset quantity for item named `GAS LPG 3KG KOSONG`
+  - `running_stock` = sum of stock for items with `gas_role = FILLED`
+  - `gas_owned` = sum of asset quantity for items with `gas_role = EMPTY`
   - `empty_gas = max(gas_owned - running_stock, 0)`
   - `yesterday_stock` = sum of filled-gas stock rows created before today
 
@@ -467,12 +495,11 @@ Repositories contain Eloquent/`DB::table` queries. Some services bypass them for
 `TransactionService::autoCreateTransaction` (inside `DB::transaction`):
 
 1. Validate customer and item exist.
-2. Create a stock row:
-   - stock direction from `SALES` = `-quantity`
-   - transaction quantity direction from `TRANSACTION` = `+quantity`
+2. Append a `SALE` stock row with `stock = -quantity` (transaction quantity itself is stored positive).
 3. Generate `trx_number` = `TRX-{YYYYMMDD}-{itemId}-{0001..}` using the last transaction for that item today.
-4. Create `transactions` row (`total` computed by model hook).
-5. Call `ReceivableService::autoCreateReceivableFromTransaction`, which:
+4. Create the `transactions` row (`total` computed by model hook).
+5. Attach the new transaction id to the `SALE` row (`stock_items.transaction_id`) — the only in-place ledger update in the create flow.
+6. Call `ReceivableService::autoCreateReceivableFromTransaction`, which:
    - generates invoice number `INV-{YYYYMMDD}-{seq}`,
    - sets invoice date = now, due date = now + 30 days,
    - computes `total_amount = price × quantity`,
@@ -483,12 +510,17 @@ Repositories contain Eloquent/`DB::table` queries. Some services bypass them for
    - creates receivable via morph relation,
    - creates one receivable item,
    - creates one receivable payment record.
-6. Return transaction with eager-loaded relations.
+7. Compute warnings and return the transaction with eager-loaded relations.
 
-`TransactionService::autoUpdateTransaction` updates:
-- the transaction row,
-- the **same** `stock_items` row (`stock` and `item_id`),
-- the receivable, its first receivable item, and its first receivable payment.
+`TransactionService::autoUpdateTransaction` (inside `DB::transaction`, transaction row locked):
+
+- It first locks the transaction, then reads its current `stock_id`.
+- If `item_id` or `quantity` changes, it appends:
+  1. `SALE_REVERSAL` for the old stock row, and
+  2. a new `SALE` row for the new item/quantity, already linked to the transaction.
+- The transaction's `stock_id` is repointed to the new `SALE` row. Historical ledger rows are not deleted or rewritten.
+- If neither item nor quantity changes, no new stock movement is written; only the transaction/receivable fields are updated.
+- Warnings cover both the new item and the previously affected item when a stock-affecting edit occurs.
 
 `quantity` validation requires `min:1`; `amount` requires `min:0`; `payment_method` is restricted to `CASH` or `PARTIAL` (`TransactionCreateRequest`, `TransactionUpdateRequest`).
 
@@ -551,44 +583,69 @@ Summary groups by customer. Outstanding uses a `havingRaw` filter. **Note:** the
 
 ## 7. Authentication and authorization
 
-### 7.1 Authentication flow
+### 7.1 Token authentication
 
 `app/Http/Middleware/ApiAuthMiddleware.php`:
 
 1. Reads the `Authorization` header **verbatim** (no `Bearer` parsing).
 2. Looks up `User::where('token', $token)->first()`.
-3. On match: `Auth::login($user)` so `Auth::user()` and the `Blameable` trait work for the request.
-4. On failure: `401` with:
+3. Rejects when the token is missing, the user is not found, `token_expires_at` is null, or the expiry is in the past.
+4. On success: `Auth::login($user)` so `Auth::user()` and the `Blameable` trait work for the request.
+5. On failure: `401` with:
    ```json
    { "errors": { "message": ["unauthorized"] } }
    ```
 
-Registration (`UserService@register`):
-- Validates unique username/email.
-- Hashes password with `Hash::make`.
-- Generates a UUID token via `Str::uuid()`.
-- Sets `expiresIn = 100000`.
+Token lifecycle:
 
-Login (`UserService@login`):
-- Finds user by email.
-- Checks password with `Hash::check`.
-- Rotates token (new UUID) and sets `expiresIn = 10000`.
-
-Logout:
-- Sets the current user's token to `null`.
-
-### 7.2 Authorization
-
-There is **no role/permission/authorization layer**:
-- No gates, policies, middleware roles, or per-owner scoping.
-- Every authenticated user can call every authenticated endpoint.
-
-### 7.3 Token notes
-
-- `expiresIn` is stored but **never enforced** anywhere.
-- Tokens are stored in plaintext in `users.token`.
-- `UserResource` returns `token` when present.
+- `AUTH_TOKEN_TTL_HOURS` (`config/auth.php`) defaults to 24 and enforces a minimum of 1 hour.
+- Registration/admin user creation generates a UUID token and `token_expires_at`.
+- Login checks the password, rotates the token, and refreshes `token_expires_at`.
+- Logout sets both `token` and `token_expires_at` to `null`.
+- `expiresIn` is retained for backward compatibility as `ceil(TTL hours / 24)` (day granularity).
+- `UserResource` returns `role`, the token when present, ISO-8601 `token_expires_at`, and `expiresIn`.
+- Tokens remain stored in plaintext in `users.token` (active risk; see [section 10](#10-known-issues-and-technical-debt)).
 - `sanctum` is installed but not used.
+
+### 7.2 Roles and authorization matrix
+
+Authorization uses `users.role` (`admin` or `operator`) through the `EnsureRole` middleware, registered as the `role` alias in `bootstrap/app.php`.
+
+- Missing authenticated user → 401 `unauthorized`.
+- Authenticated but wrong role → 403 `forbidden`.
+
+Admin-only endpoints (everything else in the authenticated group is available to both roles):
+
+| Area | Admin-only operations |
+|---|---|
+| Users | `POST /api/users` |
+| Customers | `POST /api/customers/import-csv`, `PATCH /api/customers/{id}/inactive` |
+| Master items | create, update, deactivate |
+| Stock items | `POST /api/stockitems/{itemId}/adjustments`, legacy `PUT /api/stockitems/{id}` |
+| Transactions | `PATCH /api/transactions/{id}` |
+| Debts | `PATCH /api/debts/{id}` |
+| Asset owners | create, update, deactivate |
+| Category items | create, update, delete, deactivate |
+| Titip tabung | delete, void pickup, cancel |
+
+There is still **no per-owner/per-record scoping**; the role check is endpoint-level only.
+
+### 7.3 Rate limiting
+
+- Login: 5 requests/minute keyed by `lowercase(email)|IP`.
+- API: 60 requests/minute keyed by authenticated user id, falling back to IP.
+- `bootstrap/app.php` calls `throttleApi('api')` and registers `ApiAuthMiddleware` before `ThrottleRequests` so authenticated requests are keyed by user id.
+- Excess requests receive Laravel's standard 429 response.
+
+### 7.4 CORS and proxies
+
+- `config/cors.php`: paths `api/*` and `sanctum/csrf-cookie`; methods/headers `*`; `supports_credentials = false`.
+- Allowed origins come from `CORS_ALLOWED_ORIGINS` (comma-separated, trimmed, empty entries removed); default `http://localhost:5173`.
+- Trusted proxies come from `TRUSTED_PROXIES` in `bootstrap/app.php` (defaults include loopback and private Docker networks; override for the actual proxy/CDN ranges).
+
+### 7.5 Admin bootstrap
+
+`php artisan app:create-admin {name} {email} {password}` creates an admin account or promotes an existing account with that email to `admin`. It hashes the password and resets the username to the supplied value. There is no public bootstrap/signup endpoint; production admin creation uses this command after migration (see [section 13](#13-repository-status-and-production-deployment)).
 
 ---
 
@@ -667,113 +724,112 @@ From `composer.json`:
 | `laravel/pail: ^1.1` | Log viewer |
 
 ### Configuration notes
-- `config/cors.php`: `paths = ['api/*', 'sanctum/csrf-cookie']`, `allowed_origins = ['*']`, `supports_credentials = true` (see known issues).
+- `config/cors.php`: `paths = ['api/*', 'sanctum/csrf-cookie']`; allowed origins from `CORS_ALLOWED_ORIGINS` (default `http://localhost:5173`); `supports_credentials = false`.
+- `config/auth.php`: `token_ttl_hours` from `AUTH_TOKEN_TTL_HOURS` (default 24, effective minimum 1).
+- `bootstrap/app.php`: `throttleApi('api')`, `role` middleware alias, `TRUSTED_PROXIES` support, and auth-before-throttle priority.
+- Rate limits: login 5/minute per `email|IP`; API 60/minute per user id or IP.
+- Only login is public; every other API route is behind `ApiAuthMiddleware`, with selected endpoints additionally guarded by `role:admin`.
+- `app:create-admin` is the supported way to create/promote an admin; no seeder is required in production.
 - `phpunit.xml` forces `DB_CONNECTION=mysql`, `DB_DATABASE=gas_app_test`.
-- Login/registration are public; everything else is behind `ApiAuthMiddleware`.
 
 ---
 
 ## 10. Known issues and technical debt
 
-Severity reflects impact on correctness/security, based on verified code.
+Severity reflects impact on correctness/security, based on verified code. Fixed items have been removed from this active list: password hashing on update, role authorization, token expiry enforcement, CORS wildcard/credentials, broken customer delete route, `AssetOwnerService::$user->idl`, and in-place transaction ledger mutation.
 
 ### Critical
 
-1. **Password is not hashed on user update.**
-   - `app/Services/UserService.php::update` passes validated data (including `password`) to `UserRepository::update`.
-   - `UserUpdateRequest` requires `password`, so every profile update writes plaintext and breaks login.
-
-2. **Plaintext, non-expiring tokens.**
-   - `app/Http/Middleware/ApiAuthMiddleware.php` uses `User::where('token', ...)`.
-   - `UserService` writes UUID tokens and `expiresIn`, but `expiresIn` is never checked.
-   - `UserResource` exposes the token.
-
-3. **No authorization model.**
-   - Any authenticated user can access every endpoint and all data.
-
-4. **CORS wildcard with credentials.**
-   - `config/cors.php`: `allowed_origins = ['*']` + `supports_credentials = true`.
+1. **Plaintext bearer tokens at rest.**
+   - `ApiAuthMiddleware` looks up `User::where('token', ...)` and `UserResource` exposes the token.
+   - Tokens are UUIDs, but are not hashed or individually revoked apart from logout/rotation; a DB read exposes usable sessions until expiry.
 
 ### High
 
-5. **`DELETE /api/customers/{id}` is broken.**
-   - `routes/api.php` references `CustomerController@delete`, but the controller has no `delete` method.
+2. **No stock availability enforcement.**
+   - Sales and adjustments always append the requested movement. Negative stock is reported through `warnings` (`STOCK_NEGATIVE`) but not blocked or reconciled.
 
-6. **Typo in `AssetOwnerService::update`.**
-   - Uses `$user->idl` instead of `$user->id` (`app/Services/AssetOwnerService.php`).
+3. **Legacy stock update remains an append-only exception.**
+   - `PUT /api/stockitems/{id}` is still registered (admin-only). It rejects `SALE`, `SALE_REVERSAL`, and `ADJUSTMENT`, but can still mutate `PURCHASE`/`OPENING` rows in place. Removal is tracked in `BACKLOG.md`.
 
-7. **Generated item code is not persisted on category change.**
-   - `MasterItemService::update` computes `$data['item_code']` but saves `$masterItem->item_code` (old code).
+4. **Receivable payment/item edit overwrites only the first record.**
+   - `ReceivablePaymentService::autoUpdateReceivablePaymentFromTransaction` and `ReceivableItemService::autoUpdateReceivableItemFromTransaction` use `first()`. Multiple payments created via `addPayment` can be corrupted when the source transaction is edited.
 
-8. **Debt outstanding sign is inverted.**
-   - `app/Repositories/DebtRepository.php`: summary uses `SUM(total) - SUM(amount_pay)`, outstanding uses `SUM(amount_pay) - SUM(total)` and filters on the inverted expression.
+5. **`addPayment` lacks a row lock.**
+   - `ReceivableService::addPayment` reads then updates without `lockForUpdate`, allowing concurrent overpayment/lost updates.
 
-9. **Transaction update mutates stock ledger history.**
-   - `TransactionService::autoUpdateTransaction` updates the existing `stock_items` row's `item_id` and `stock` instead of appending a corrective movement; it does not update `cogs`/`selling_price`.
+6. **No overpayment/consistency validation at receivable creation.**
+   - `ReceivableService::resolvePaymentStatus` accepts `PARTIAL` with `paid_amount > total_amount`, producing a negative `remaining_amount` via the model hook.
+   - `CASH` ignores supplied `paid_amount`.
 
-10. **Receivable payment/item edit overwrites only the first record.**
-    - `ReceivablePaymentService::autoUpdateReceivablePaymentFromTransaction` and `ReceivableItemService::autoUpdateReceivableItemFromTransaction` use `first()`. Multiple payments created via `addPayment` can be corrupted when the source transaction is edited.
+7. **Debt outstanding sign is inverted.**
+   - `DebtRepository::findSummaryDebtGroupByCustomer` uses `SUM(total) - SUM(amount_pay)`, while `findDebtOutstanding` uses `SUM(amount_pay) - SUM(total)` and filters on that inverted expression.
 
-11. **No overpayment/consistency validation at receivable creation.**
-    - `ReceivableService::resolvePaymentStatus` accepts `PARTIAL` with `paid_amount > total_amount`, producing a negative `remaining_amount` via the model hook.
-    - `CASH` ignores supplied `paid_amount`.
+8. **Generated item code is not persisted on category change.**
+   - `MasterItemService::update` computes a new `item_code` when `category_id` changes but saves `$masterItem->item_code` (the old code).
 
-12. **No stock availability check on sales.**
-    - Transactions always create a negative stock movement; stock can go negative. The backlog mentions a "Pesanan menunggu" concept for negative stock, but no enforcement/reconciliation exists.
+9. **Outstanding/report filters use hardcoded names and descriptions.**
+   - `TransactionRepository::getOutstandingTransaction` filters descriptions (`umum`, `balancing`, `%done%`, `%teh iya%`), and `getTop10Customer` excludes hardcoded customer-name patterns. `BACKLOG.md` plans an explicit excluded-customer flag.
 
-13. **`addPayment` lacks a row lock.**
-    - `ReceivableService::addPayment` reads then updates without `lockForUpdate`, allowing concurrent overpayment/lost updates.
-
-14. **Outstanding transactions use free-text/hardcoded filters.**
-    - `TransactionRepository::getOutstandingTransaction` filters descriptions (`umum`, `balancing`, `%done%`, `%teh iya%`) and hardcoded customer-name patterns, rather than using receivables.
+10. **Numbering races / sequence logic.**
+    - Invoice sequence derives `substr(invoice_number, -4)` and does not truly reset per day.
+    - Transaction numbers use the last transaction for the item today; concurrent creates can still collide on unique `trx_number`.
 
 ### Medium
 
-15. **N+1 queries from `in_stock`.**
+11. **`gas_role` is only auto-populated for two exact legacy names.**
+    - `MasterItemService::resolveGasRole` maps only `GAS LPG 3KG ISI` and `GAS LPG 3KG KOSONG`; requests do not expose `gas_role`. New/custom filled/empty gas items will not contribute to `displayStock` until data is corrected manually.
+
+12. **Stock detail is not full ledger history.**
+    - `getDetailStockByItem` returns at most 3 rows with `prev_stock_id = 0`, so it shows purchase-input history only and hides sales, reversals, and adjustments.
+
+13. **N+1 queries from `in_stock`.**
     - `MasterItem::$appends = ['in_stock']`; the accessor sums `stockitem`, but list queries eager-load only `categoryItem`.
 
-16. **Logging inside a Resource.**
-    - `TransactionResource::toArray` calls `\Log::info(...)` on every serialization; `TransactionService` logs full request payloads.
+14. **Full request payloads are logged.**
+    - `TransactionService` logs transaction payloads (including customer/item/amount fields) at info/debug level and logs the payload on failure.
 
-17. **Optional customer fields accessed unconditionally.**
+15. **Optional customer fields accessed unconditionally.**
     - `CustomerService::create/update` reads `$data['email']`, `$data['address']`, `$data['phone']` even though requests mark them nullable.
 
-18. **CSV import bypasses validations.**
+16. **CSV import bypasses validations.**
     - Raw rows are inserted directly; uniqueness checks are skipped; `generateRandomNumber()` is only 3 digits, making unique-`nik` collisions likely.
 
-19. **Category prefix uniqueness not checked on update.**
-    - `CategoryItemService::update` validates name but not prefix; DB unique failure surfaces as a 500.
+17. **Category prefix uniqueness not checked on update.**
+    - `CategoryItemService::update` validates name but not prefix; a DB unique failure surfaces as a 500.
 
-20. **Numbering races / sequence logic.**
-    - Invoice sequence derives `substr(invoice_number, -4)` and does not reset per day as the comment implies.
-    - Concurrent inserts can collide on unique invoice/trx numbers.
+18. **Missing indexes for common filters.**
+    - No explicit indexes on `transactions.created_at/customer_id/item_id`, `receivables.status/customer_id`, `assets.owner_id/item_id`, or `stock_items.created_at`. (`token_expires_at` and `stock_items.transaction_id` are indexed.)
 
-21. **Missing indexes for common filters.**
-    - No explicit indexes on `transactions.created_at/customer_id/item_id`, `receivables.status/customer_id`, `assets.owner_id/item_id`, `stock_items.created_at`.
+19. **No FKs on audit/history columns.**
+    - `created_by`, `updated_by`, and `prev_stock_id` are plain integers. `stock_items.transaction_id` intentionally has no FK to avoid a circular dependency; this is a design decision, not an oversight.
 
-22. **No FKs on audit/ledger columns.**
-    - `created_by`, `updated_by`, `prev_stock_id` are plain integers.
-
-23. **Inconsistent error envelopes and status codes.**
+20. **Inconsistent error envelopes and status codes.**
     - Mix of 400/422 and `error`/`errors` string/bag/`message+errors`.
 
-24. **Tests depend on a live MySQL database and delete data.**
+21. **Tests depend on a live MySQL database and delete data.**
     - `tests/TestCase.php` performs raw `DB::delete(...)`. The `_test` suffix guard mitigates risk but CI remains environment-dependent.
 
-25. **Hardcoded domain values.**
-    - Item names `GAS LPG 3KG ISI` / `GAS LPG 3KG KOSONG` in repositories; in-stock threshold `< 3`; excluded-customer names in transaction reports.
+22. **`OPENING` is not implemented.**
+    - The enum value and `movement_type` column exist, but no service/route emits `OPENING`; manual first stock is recorded as `PURCHASE`.
+
+23. **Profile update request still requires `password`.**
+    - `UserUpdateRequest` marks `password` required; the service only hashes it when non-empty, but clients cannot omit it cleanly.
 
 ### Low
 
-26. `Asset` has both a real `flag` column and `protected $appends = ['flag']` with a `getFlagAttribute` accessor.
-27. `MasterItem::getSellingPricePerUnitAttribute` references an undefined `$this->quantity`.
-28. `Receivable::$fillable` lists `invoice_date` twice; `source_id`/`source_type` are mass-assignable.
-29. Empty controllers (`ReceivableItemController`, `ReceivablePaymentController`); unused `StockUpdateRequest`, `TransactionGetResourceUnused`.
-30. Dead files: `routes/api(backup).php`, `backup/*` migrations, duplicate seeders (`MasterItemSearchSeeder`, `SearchSeeder`), zero-byte root files.
-31. `users` migration `down()` drops `table_users` (wrong table name).
-32. `sessions` table is unused under token auth.
-33. `Customer::setCustomerTypeAttribute` upper-cases, but validation allows max 3 chars while the column is 5.
-34. Default Laravel `README.md`; domain docs limited to the untracked `database/docs/backlog.md`.
+24. **Hardcoded domain values remain outside reports.**
+    - The in-stock threshold `< 3` is hardcoded in `MasterItem::inStock`; gas item name mapping remains in `MasterItemService`.
+
+25. `Asset` has both a real `flag` column and `protected $appends = ['flag']` with a `getFlagAttribute` accessor.
+26. `MasterItem::getSellingPricePerUnitAttribute` references an undefined `$this->quantity`.
+27. `Receivable::$fillable` lists `invoice_date` twice; `source_id`/`source_type` are mass-assignable.
+28. Empty controllers (`ReceivableItemController`, `ReceivablePaymentController`); unused `StockUpdateRequest`, `TransactionGetResourceUnused`.
+29. Dead files: `routes/api(backup).php`, `backup/*` migrations, duplicate seeders (`MasterItemSearchSeeder`, `SearchSeeder`), zero-byte root files.
+30. `users` migration `down()` drops `table_users` (wrong table name).
+31. `sessions` table is unused under token auth.
+32. `Customer::setCustomerTypeAttribute` upper-cases, but validation allows max 3 chars while the column is 5.
+33. Default Laravel `README.md`; domain docs are split between `docs/BACKEND_ARCHITECTURE.md` and `docs/BACKLOG.md`.
 
 ---
 
@@ -792,25 +848,25 @@ Severity reflects impact on correctness/security, based on verified code.
 
 ### Data-integrity cautions
 
-6. **`stock_items` is a signed ledger, but it is editable.** Current code mutates rows on transaction update and stock update. Any change to transaction/stock logic must consider historical rows and `prev_stock_id`.
+6. **`stock_items` is append-only by design.** Transaction edits append `SALE_REVERSAL` + a new `SALE`; adjustments append `ADJUSTMENT`. Do not mutate historical `SALE`, `SALE_REVERSAL`, or `ADJUSTMENT` rows. The only intended in-place write is attaching `transaction_id` to a new `SALE` row. Legacy `PUT /api/stockitems/{id}` is an exception that remains for `PURCHASE`/`OPENING` rows pending removal.
 7. **There are two debt concepts.** `debts` (legacy) and `receivables` (transaction-driven). Do not mix them without an explicit migration/reconciliation plan.
 8. **Receivable payment history is currently single-record-oriented on update.** If adding multi-payment support to transaction edits, do not use `first()` blindly.
-9. **No stock-availability enforcement exists.** Do not assume stock checks happen; add them explicitly if required.
-10. **Invoice/transaction numbering is not concurrency-safe.** If adding idempotency/uniqueness guarantees, consider locks or DB sequences.
+9. **No stock-availability enforcement exists.** Negative stock is only warned (`STOCK_NEGATIVE`); add explicit blocking/reconciliation if required.
+10. **Invoice/transaction numbering is not fully concurrency-safe.** If adding idempotency/uniqueness guarantees, consider locks or DB sequences.
 11. **`UNPAID` is unreachable from transaction creation** because validation only allows `CASH`/`PARTIAL`. If introducing `UNPAID`, update `TransactionCreateRequest`/`TransactionUpdateRequest` and the status logic together.
 
 ### Auth / security cautions
 
-12. **Never log or expose tokens or password fields.** Existing `UserResource` exposes tokens when present; be careful when adding serializers.
-13. **Hash passwords wherever `password` is written.** `UserService::update` currently does not; derive any new update path from `UserService::register`/`hashingPassword`.
-14. **All endpoints rely on `ApiAuthMiddleware` only.** There is no policy layer, so any assumption of restricted access is unsafe.
-15. **Token expiry (`expiresIn`) is not enforced.** Do not assume expired tokens are rejected.
+12. **Never log or expose tokens or password fields.** Existing `UserResource` exposes tokens when present and `TransactionService` logs payloads; be careful when adding serializers/logging.
+13. **Hash passwords wherever `password` is written.** `UserService::register`, `UserService::update`, and `app:create-admin` use `hashingPassword`; derive any new path from the same method.
+14. **Authorization is endpoint-level only.** `role:admin` protects selected mutations, but there is no policy layer or per-record/owner scoping. Add explicit checks for new sensitive endpoints.
+15. **Token expiry is enforced via `token_expires_at`, not `expiresIn`.** `expiresIn` is retained only as a day-granularity compatibility field; middleware rejects null/past `token_expires_at`.
 
 ### Compatibility / environment cautions
 
 16. **Tests run against MySQL `gas_app_test` and delete data.** Never point the test DB at development/production data; respect the `_test` suffix guard in `tests/TestCase.php`.
-17. **Some routes/methods are dead or broken.** `DELETE /api/customers/{id}` calls a missing method; `routes/api(backup).php` and `backup/` are not loaded. Do not treat them as live documentation.
-18. **Hardcoded item names and thresholds exist.** Changes to item naming or the "in stock" threshold must update both the model accessor and repository queries.
+17. **Some files are dead or stale.** `routes/api(backup).php`, `backup/`, empty `ReceivableItemController`/`ReceivablePaymentController`, and duplicate seeders are not live behavior. Do not treat them as documentation.
+18. **Gas-role mapping and the in-stock threshold still contain domain assumptions.** `MasterItemService::resolveGasRole` recognizes only two exact item names, and `MasterItem::inStock` hardcodes `< 3`; update both data and code deliberately.
 19. **Migrations are order-sensitive.** The Titip Tabung upgrade migration throws if `titip_tabung` contains data and drops `tanggal_ambil`. Do not run it on populated environments without a data plan.
 20. **Do not add new architecture styles silently.** Match the existing service/repository/resource pattern and error envelope used by the module being touched; discuss cross-cutting changes first.
 
@@ -819,16 +875,87 @@ Severity reflects impact on correctness/security, based on verified code.
 | Requirement | Primary files |
 |---|---|
 | Sales transaction logic | `app/Services/TransactionService.php`, `app/Repositories/TransactionRepository.php`, `app/Http/Requests/Transaction/*` |
-| Stock computation / display | `app/Services/StockItemService.php`, `app/Repositories/StockItemRepository.php`, `app/Models/MasterItem.php` |
+| Stock ledger / adjustments | `app/Services/StockItemService.php`, `app/Enums/StockMovementType.php`, `app/Http/Requests/StockItem/StockItemAdjustmentRequest.php` |
+| Stock computation / display | `app/Services/StockItemService.php`, `app/Repositories/StockItemRepository.php`, `app/Models/MasterItem.php`, `app/Repositories/AssetRepository.php` |
 | Receivable / payment logic | `app/Services/ReceivableService.php`, `app/Services/ReceivablePaymentService.php`, `app/Services/ReceivableItemService.php`, `app/Models/Receivable.php` |
 | Legacy debt logic | `app/Services/DebtService.php`, `app/Repositories/DebtRepository.php` |
 | Titip tabung workflow | `app/Services/TitipTabungService.php`, `app/Repositories/TitipTabungRepository.php`, `app/Enums/StatusTitipTabung.php` |
 | Item code/category rules | `app/Services/MasterItemService.php`, `app/Services/CategoryItemService.php`, `app/Repositories/MasterItemRepository.php` |
 | Asset in/out | `app/Services/AssetService.php`, `app/Repositories/AssetRepository.php` |
-| Auth | `app/Http/Middleware/ApiAuthMiddleware.php`, `app/Services/UserService.php`, `app/Models/User.php` |
+| Auth / roles | `app/Http/Middleware/ApiAuthMiddleware.php`, `app/Http/Middleware/EnsureRole.php`, `app/Services/UserService.php`, `app/Models/User.php` |
+| Admin bootstrap | `app/Console/Commands/CreateAdminCommand.php` |
+| Rate limit / CORS / proxies | `app/Providers/AppServiceProvider.php`, `config/cors.php`, `bootstrap/app.php` |
 | Routes | `routes/api.php` |
 | Response shapes | `app/Http/Resources/**` |
 | Validation | `app/Http/Requests/**` |
+
+---
+
+## 12. Design decisions
+
+### 12.1 Append-only stock ledger
+
+- Every stock change is a new `stock_items` row with a signed `stock` and a `movement_type`. Current stock is always an aggregate (`SUM(stock)`), never a mutable balance column.
+- Stock-affecting transaction edits are corrected by appending `SALE_REVERSAL` and a new `SALE`, not by rewriting history. This keeps past movements auditable and makes the edit path consistent with reporting/reconciliation.
+- `stock_items.transaction_id` deliberately has **no foreign key**. `transactions.stock_id` already references `stock_items`, so an FK in both directions creates a circular dependency. The transaction row is created first with the new stock id, then the `SALE` row is linked in place.
+- Negative stock is allowed but surfaced as a non-blocking warning (`STOCK_NEGATIVE`) so the operator sees the inconsistency without losing the sale. Blocking/reconciliation remains a product decision.
+- `OPENING` is reserved for a future opening-balance flow; today the first manual stock is `PURCHASE` with `prev_stock_id = 0`.
+- The legacy `PUT /api/stockitems/{id}` is retained temporarily for compatibility. It is admin-only and rejects immutable ledger types; removing it after the frontend fully uses adjustments is tracked in `BACKLOG.md`.
+
+### 12.2 Explicit gas role
+
+- Filled/empty semantics are stored in `master_items.gas_role` (`FILLED`/`EMPTY`) instead of matching fixed item names in every query.
+- The migration backfills the two legacy names; `MasterItemService` still maps those names on create/update because the request API does not expose `gas_role` yet.
+- Stock/asset queries (`StockItemRepository`, `MasterItemRepository`, `AssetRepository`) use `gas_role`, so renaming an item no longer breaks display-stock calculations once the role is set.
+
+### 12.3 Single-role authorization and token TTL
+
+- Authorization uses one `role` string per user (`admin`/`operator`) and a route middleware instead of a full policy layer. This matches the current small team/operator model and keeps the change surface contained.
+- `operator` is the default role for created users; only `admin` can perform destructive/master-data operations. The first admin is created/promoted via `app:create-admin`, not a public signup.
+- Bearer tokens now have a real server-side expiry (`token_expires_at`) configured by `AUTH_TOKEN_TTL_HOURS`. `expiresIn` is kept only for client compatibility because some clients/tests still read it.
+- Public registration was removed from the product flow; user creation is an authenticated admin action.
+
+### 12.4 Security configuration
+
+- CORS is allow-list based (`CORS_ALLOWED_ORIGINS`) with credentials disabled; the API uses raw tokens rather than cookies.
+- Deciding rate limits at the application level (login 5/min, API 60/min) provides basic brute-force/abuse protection without introducing a new package.
+- Trusted proxies are configurable because the deployment may sit behind a proxy/CDN or Docker network; this keeps client IPs (and therefore rate-limit keys) meaningful.
+
+---
+
+## 13. Repository status and production deployment
+
+### Repository status
+
+- The backend is its own **private Git repository**; the Vue frontend lives in a separate repository. There is no shared monorepo release process.
+- This document describes the backend only. Frontend build/deploy steps are owned by the frontend repository.
+- The API contract in [section 4](#4-api-endpoint-documentation) is intended for the private frontend; there is no public API versioning layer.
+- Do not commit local environment changes, credentials, or unrelated working-tree modifications when updating docs.
+
+### Production initialization
+
+1. Configure the environment before booting the app:
+   - database credentials and `APP_*` values;
+   - `CORS_ALLOWED_ORIGINS` (comma-separated frontend origins);
+   - `TRUSTED_PROXIES` for the actual proxy/CDN ranges;
+   - `AUTH_TOKEN_TTL_HOURS` (default 24).
+2. Install production dependencies and build caches using the project’s container/deployment tooling.
+3. Run migrations **without demo seeders**:
+   - `php artisan migrate --force`
+   - Do not run `db:seed` in production; seeders are for demo/local data.
+4. Create or promote the first admin:
+   - `php artisan app:create-admin {name} {email} {password}`
+   - The account can log in immediately; the command hashes the password and sets `role = admin`.
+5. If config/route caching is used, rebuild caches after environment changes (`php artisan config:cache`, `php artisan route:cache`).
+6. Point the separately deployed frontend at the API base URL and verify CORS from the real origin.
+7. Verify `/up` for health and perform a login + read-only request smoke test; avoid creating production test transactions unnecessarily.
+
+### Operational notes
+
+- The `cache`/`cache_locks` tables exist, so database-backed cache/rate limiting works without Redis.
+- Token sessions are invalidated only by expiry, rotation on login, logout, or manual DB update; there is no admin “revoke all sessions” feature.
+- Because tokens are stored plaintext, protect database backups and restrict DB access as production secrets.
+- Run `./test.sh` **only** against the test database (via the project test wrapper); never run destructive test setup against production.
 
 ---
 

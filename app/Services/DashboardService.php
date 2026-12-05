@@ -2,13 +2,16 @@
 
 namespace App\Services;
 
+use App\Models\Pengiriman;
+use App\Repositories\PengirimanRepository;
 use App\Repositories\TitipTabungRepository;
 
 class DashboardService
 {
     public function __construct(
         protected ReceivableService $receivableService,
-        protected TitipTabungRepository $titipTabungRepository
+        protected TitipTabungRepository $titipTabungRepository,
+        protected PengirimanRepository $pengirimanRepository
     ) {}
 
     public function getOutstandingPayments(?string $status = null, ?int $customerId = null): array
@@ -30,20 +33,35 @@ class DashboardService
 
     public function getPendingTitipKirim(?int $customerId = null): array
     {
-        $items = $this->titipTabungRepository->getPending();
+        $titipItems = $this->titipTabungRepository->getPending();
+        $pengirimanItems = $this->pengirimanRepository->getPending();
 
         if ($customerId) {
-            $items = $items->where('customer_id', $customerId)->values();
+            $titipItems = $titipItems->where('customer_id', $customerId)->values();
+            $pengirimanItems = $pengirimanItems->where('customer_id', $customerId)->values();
         }
+
+        $merged = $titipItems->concat($pengirimanItems)
+            ->sortBy(function ($item) {
+                $date = $item instanceof Pengiriman ? $item->tanggal_kirim : $item->tanggal_titip;
+
+                return ($date?->format('Y-m-d') ?? '9999-12-31').'-'.str_pad((string) $item->id, 10, '0', STR_PAD_LEFT);
+            })
+            ->values();
+
+        $titipRemaining = (int) $titipItems->sum(fn ($item) => $item->sisa);
+        $pengirimanRemaining = (int) $pengirimanItems->sum(fn ($item) => $item->sisa);
 
         return [
             'summary' => [
-                'total_active' => $items->count(),
-                'total_remaining' => (int) $items->sum(fn ($item) => $item->sisa),
-                'pengiriman_active' => 0,
-                'pengiriman_remaining' => 0,
+                'titip_active' => $titipItems->count(),
+                'titip_remaining' => $titipRemaining,
+                'pengiriman_active' => $pengirimanItems->count(),
+                'pengiriman_remaining' => $pengirimanRemaining,
+                'total_active' => $merged->count(),
+                'total_remaining' => $titipRemaining + $pengirimanRemaining,
             ],
-            'items' => $items,
+            'items' => $merged,
         ];
     }
 }

@@ -33,6 +33,7 @@ class TitipTabung extends Model
         'biaya',
         'catatan',
         'user_id',
+        'transaction_id',
     ];
 
     public function customer(): BelongsTo
@@ -48,6 +49,11 @@ class TitipTabung extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id', 'id');
+    }
+
+    public function transaction(): BelongsTo
+    {
+        return $this->belongsTo(Transaction::class, 'transaction_id', 'id');
     }
 
     public function pengambilan(): HasMany
@@ -68,6 +74,7 @@ class TitipTabung extends Model
             'customer_id' => 'integer',
             'item_id' => 'integer',
             'user_id' => 'integer',
+            'transaction_id' => 'integer',
             'jumlah' => 'integer',
             'jumlah_diambil' => 'integer',
             'biaya' => 'decimal:2',

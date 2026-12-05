@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Enums\FulfillmentType;
 use App\Models\Traits\Blameable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
 
 class Transaction extends Model
@@ -25,6 +27,7 @@ class Transaction extends Model
         'stock_id',
         'quantity',
         'description',
+        'fulfillment_type',
         'amount',
         'total',
     ];
@@ -43,6 +46,23 @@ class Transaction extends Model
 
     public function receivables(): MorphOne {
         return $this->morphOne(Receivable::class, 'source');
+    }
+
+    public function pengiriman(): HasOne
+    {
+        return $this->hasOne(Pengiriman::class, 'transaction_id', 'id');
+    }
+
+    public function titipTabung(): HasOne
+    {
+        return $this->hasOne(TitipTabung::class, 'transaction_id', 'id');
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'fulfillment_type' => FulfillmentType::class,
+        ];
     }
 
      #boot function

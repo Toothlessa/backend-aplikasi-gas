@@ -50,6 +50,13 @@ class TitipTabungRepository
         return TitipTabung::whereKey($id)->lockForUpdate()->first();
     }
 
+    public function findByTransactionIdForUpdate(int $transactionId): ?TitipTabung
+    {
+        return TitipTabung::where('transaction_id', $transactionId)
+            ->lockForUpdate()
+            ->first();
+    }
+
     public function create(array $data): TitipTabung
     {
         return TitipTabung::create($data);

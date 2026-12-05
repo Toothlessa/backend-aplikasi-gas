@@ -29,6 +29,10 @@ abstract class TestCase extends BaseTestCase
         parent::setUp();
         $this->assertSafeTestDatabase((string) DB::connection()->getDatabaseName());
         Cache::flush();
+        DB::delete("delete from pengiriman_pemenuhan");
+        DB::delete("delete from pengiriman");
+        DB::delete("delete from titip_tabung_pengambilan");
+        DB::delete("delete from titip_tabung");
         DB::delete("delete from titip_tabung_pengambilan");
         DB::delete("delete from titip_tabung");
         DB::delete("delete from users");

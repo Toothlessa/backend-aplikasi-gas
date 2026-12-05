@@ -25,7 +25,9 @@ class ReceivablePaymentRequest extends FormRequest
     {
         return [
             'amount'            => ['required', 'numeric', 'min:1'],
-            'payment_method'    => ['required', 'string', 'in:CASH,TRANSFER,QRIS,DEBIT,PARTIAL'],
+            'payment_method'    => $this->filled('payment_method_id')
+                ? ['required', 'string', 'max:50']
+                : ['required', 'string', 'in:CASH,TRANSFER,QRIS,DEBIT,PARTIAL'],
             'payment_method_id' => ['nullable', 'integer', 'exists:payment_methods,id'],
             'description'       => ['nullable', 'string', 'max:100'],
         ];

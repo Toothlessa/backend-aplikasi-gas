@@ -2,11 +2,13 @@
 
 namespace App\Services;
 
+use App\Enums\FulfillmentType;
 use App\Enums\StockMovementType;
 use App\Enums\TransactionType;
 use App\Repositories\TransactionRepository;
 use Carbon\Carbon;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Log;
 
@@ -29,6 +31,8 @@ class TransactionService
     protected $stockItemService;
     protected $customerService;
     protected $receivableService;
+    protected PengirimanService $pengirimanService;
+    protected TitipTabungService $titipTabungService;
 
     /**
      * Dependency Injection
@@ -45,12 +49,16 @@ class TransactionService
         StockItemService $stockItemService,
         CustomerService $customerService,
         ReceivableService $receivableService,
+        PengirimanService $pengirimanService,
+        TitipTabungService $titipTabungService,
     ) {
         $this->repository = $repository;
         $this->masterItemService = $masterItemService;
         $this->stockItemService = $stockItemService;
         $this->customerService = $customerService;
         $this->receivableService = $receivableService;
+        $this->pengirimanService = $pengirimanService;
+        $this->titipTabungService = $titipTabungService;
     }
 
     /**
@@ -121,14 +129,17 @@ class TransactionService
             /**
              * Transform and load payload transaction
              */
+            $fulfillmentType        = FulfillmentType::tryFrom((string) ($data['fulfillment_type'] ?? 'STANDARD')) ?? FulfillmentType::STANDARD;
+
             $dataTransaction = [
-                'item_id'       => $itemId,
-                'customer_id'   => $customerId,
-                'trx_number'    => $trxNumber,
-                'stock_id'      => $newStockId,
-                'quantity'      => $transactionQuantity,
-                'amount'        => $amount,
-                'description'   => $description,
+                'item_id'          => $itemId,
+                'customer_id'      => $customerId,
+                'trx_number'       => $trxNumber,
+                'stock_id'         => $newStockId,
+                'quantity'         => $transactionQuantity,
+                'amount'           => $amount,
+                'description'      => $description,
+                'fulfillment_type' => $fulfillmentType->value,
             ];
 
             # create transaction
@@ -162,6 +173,12 @@ class TransactionService
                 $transaction,
                 $dataReceivable
             );
+
+            if ($fulfillmentType === FulfillmentType::KIRIM) {
+                $this->pengirimanService->createFromTransaction($transaction, $data, Auth::user());
+            } elseif ($fulfillmentType === FulfillmentType::TITIP) {
+                $this->titipTabungService->createFromTransaction($transaction, $data, Auth::user());
+            }
 
             Log::info('TransactionService:receivable created from transaction', [
                 'transaction_id' => $transaction->id
@@ -217,6 +234,21 @@ class TransactionService
                     throw new HttpResponseException(response()->json([
                         'error' => 'NOT_FOUND',
                     ], 404));
+                }
+
+                if (isset($data['fulfillment_type'])) {
+                    $existingFulfillment = $transaction->fulfillment_type instanceof FulfillmentType
+                        ? $transaction->fulfillment_type->value
+                        : (string) ($transaction->fulfillment_type ?? FulfillmentType::STANDARD->value);
+
+                    if ($data['fulfillment_type'] !== $existingFulfillment) {
+                        throw new HttpResponseException(response()->json([
+                            'message' => 'Tipe pemenuhan (fulfillment_type) transaksi tidak dapat diubah.',
+                            'errors' => [
+                                'fulfillment_type' => ['Tipe pemenuhan tidak dapat diubah setelah transaksi dibuat.'],
+                            ],
+                        ], 422));
+                    }
                 }
 
                 $customer    = $this->customerService->getCustomerById($data['customer_id']);
@@ -309,6 +341,9 @@ class TransactionService
 
                 # Auto-update receivable from transaction
                 $this->receivableService->autoUpdateReceivableFromTransaction($id, $dataReceivable);
+
+                $this->pengirimanService->synchronizeFromTransaction($transaction);
+                $this->titipTabungService->synchronizeFromTransaction($transaction);
 
                 Log::info('TransactionService:updateTransaction receivable updated', [
                     'transaction_id' => $transaction->id,
