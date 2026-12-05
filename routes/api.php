@@ -16,8 +16,7 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\Route;
 
 /* Login Route */
-Route::post('/users', [UserController::class, 'register']);
-Route::post('/users/login', [UserController::class, 'login']);
+Route::post('/users/login', [UserController::class, 'login'])->middleware('throttle:login');
 
 Route::middleware(ApiAuthMiddleware::class)->group(function () {
 
@@ -30,6 +29,7 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
         Route::get('current', 'get');
         Route::patch('current', 'update');
         Route::delete('logout', 'logout');
+        Route::post('/', 'register')->middleware('role:admin');
     });
 
     /*
@@ -44,8 +44,8 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
         Route::get('{id}', 'get')->whereNumber('id');
         Route::put('{id}', 'update')->whereNumber('id');
 
-        Route::patch('{id}/inactive', 'inactiveCustomer')->whereNumber('id');
-        Route::post('import-csv', 'importCsv');
+        Route::patch('{id}/inactive', 'inactiveCustomer')->whereNumber('id')->middleware('role:admin');
+        Route::post('import-csv', 'importCsv')->middleware('role:admin');
     });
 
     /*
@@ -55,15 +55,15 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
     */
     Route::prefix('masteritems')->controller(MasterItemController::class)->group(function () {
         Route::get('/all', 'getAll');
-        Route::post('/', 'create');
+        Route::post('/', 'create')->middleware('role:admin');
         Route::get('{id}', 'findById')->whereNumber('id');
-        Route::put('{id}', 'update')->whereNumber('id');
+        Route::put('{id}', 'update')->whereNumber('id')->middleware('role:admin');
 
         Route::get('itemtype/{itemType}', 'getItemByItemType');
         Route::get('status/{flagStatus}', 'getItemByFlagStatus');
         Route::get('itemGasIsi', 'getMItemGasIsi');
         Route::get('itemGas', 'getMItemGas');
-        Route::patch('{id}/inactive', 'inactiveItem')->whereNumber('id');
+        Route::patch('{id}/inactive', 'inactiveItem')->whereNumber('id')->middleware('role:admin');
     });
 
     /*
@@ -73,8 +73,8 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
     */
     Route::prefix('stockitems')->controller(StockItemController::class)->group(function () {
         Route::post('{itemId}', 'createNewStock')->whereNumber('itemId');
-        Route::post('{itemId}/adjustments', 'createAdjustment')->whereNumber('itemId');
-        Route::put('{id}', 'updateStock')->whereNumber('id');
+        Route::post('{itemId}/adjustments', 'createAdjustment')->whereNumber('itemId')->middleware('role:admin');
+        Route::put('{id}', 'updateStock')->whereNumber('id')->middleware('role:admin');
 
         Route::get('current', 'getCurrentStock');
         Route::get('detail/{itemId}', 'getDetailStock')->whereNumber('itemId');
@@ -88,7 +88,7 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
     */
     Route::prefix('transactions')->controller(TransactionController::class)->group(function () {
         Route::post('/', 'autoCreateTransaction');
-        Route::patch('{id}', 'autoUpdateTransaction')->whereNumber('id');
+        Route::patch('{id}', 'autoUpdateTransaction')->whereNumber('id')->middleware('role:admin');
 
         Route::get('date/{date?}', 'getTransactionByDate')->defaults('date', Carbon::today());
         Route::get('outstanding', 'getOutstandingTransaction');
@@ -104,7 +104,7 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
     */
     Route::prefix('debts')->controller(DebtController::class)->group(function () {
         Route::post('/', 'create');
-        Route::patch('{id}', 'update')->whereNumber('id');
+        Route::patch('{id}', 'update')->whereNumber('id')->middleware('role:admin');
 
         Route::get('customer/{customerId}', 'findDebtByCustId')->whereNumber('customerId');
         Route::get('summary', 'findDebtSummary');
@@ -131,11 +131,11 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
     |--------------------------------------------------------------------------
     */
     Route::prefix('assetowners')->controller(AssetOwnerController::class)->group(function () {
-        Route::post('/', 'create');
+        Route::post('/', 'create')->middleware('role:admin');
         Route::get('/all', 'getAll');
         Route::get('{id}', 'find')->whereNumber('id');
-        Route::patch('{id}', 'update')->whereNumber('id');
-        Route::patch('{id}/inactive', 'inactiveOwner')->whereNumber('id');
+        Route::patch('{id}', 'update')->whereNumber('id')->middleware('role:admin');
+        Route::patch('{id}/inactive', 'inactiveOwner')->whereNumber('id')->middleware('role:admin');
     });
 
     /*
@@ -159,13 +159,13 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
     |--------------------------------------------------------------------------
     */
     Route::prefix('categoryitems')->controller(CategoryItemController::class)->group(function () {
-        Route::post('/', 'create');
+        Route::post('/', 'create')->middleware('role:admin');
         Route::get('/all', 'getAll');
         Route::get('active', 'getActiveCategoryItems');
         Route::get('{id}', 'get')->whereNumber('id');
-        Route::patch('{id}', 'update')->whereNumber('id');
-        Route::delete('{id}', 'delete')->whereNumber('id');
-        Route::patch('{id}/inactive', 'inactiveOwner')->whereNumber('id');
+        Route::patch('{id}', 'update')->whereNumber('id')->middleware('role:admin');
+        Route::delete('{id}', 'delete')->whereNumber('id')->middleware('role:admin');
+        Route::patch('{id}/inactive', 'inactiveOwner')->whereNumber('id')->middleware('role:admin');
     });
 
     /*
@@ -179,12 +179,13 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
         Route::get('ringkasan', 'ringkasan');
         Route::get('{id}', 'show')->whereNumber('id');
         Route::put('{id}', 'update')->whereNumber('id');
-        Route::delete('{id}', 'destroy')->whereNumber('id');
+        Route::delete('{id}', 'destroy')->whereNumber('id')->middleware('role:admin');
         Route::post('{id}/pengambilan', 'storePengambilan')->whereNumber('id');
         Route::post('{id}/pengambilan/{pengambilanId}/void', 'voidPengambilan')
             ->whereNumber('id')
-            ->whereNumber('pengambilanId');
-        Route::post('{id}/batalkan', 'batalkan')->whereNumber('id');
+            ->whereNumber('pengambilanId')
+            ->middleware('role:admin');
+        Route::post('{id}/batalkan', 'batalkan')->whereNumber('id')->middleware('role:admin');
     });
 
 });

@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\MasterItem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use RuntimeException;
@@ -26,6 +27,7 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
         $this->assertSafeTestDatabase((string) DB::connection()->getDatabaseName());
+        Cache::flush();
         DB::delete("delete from users");
         DB::delete("delete from receivable_payments");
         DB::delete("delete from receivable_items");
@@ -44,6 +46,9 @@ abstract class TestCase extends BaseTestCase
             'password' => Hash::make('rahasia'),
             'token' => 'tes',
             'email' => 'hana@tes.com',
+            'role' => 'admin',
+            'expiresIn' => 1,
+            'token_expires_at' => now()->addDay(),
         ]);
 
 //         Customer::updateOrCreate([

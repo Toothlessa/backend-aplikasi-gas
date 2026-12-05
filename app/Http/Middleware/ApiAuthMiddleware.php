@@ -17,29 +17,30 @@ class ApiAuthMiddleware
     public function handle(Request $request, Closure $next): Response
     {
         $token = $request->header('Authorization');
-        $authenticate = 'true';
 
-        if(!$token){
-            $authenticate = 'false';
+        if (!$token) {
+            return $this->unauthorized();
         }
 
         $user = User::where('token', $token)->first();
-        if(!$user){
-            $authenticate = false;
-        } else {
-            Auth::login($user);
+
+        if (!$user || !$user->token_expires_at || $user->token_expires_at->isPast()) {
+            return $this->unauthorized();
         }
 
-        if($authenticate){
-            return $next($request);
-        }else{
-            return response()->json([
-                "errors" => [
-                    "message" => [
-                        "unauthorized"
-                    ]
+        Auth::login($user);
+
+        return $next($request);
+    }
+
+    private function unauthorized(): Response
+    {
+        return response()->json([
+            "errors" => [
+                "message" => [
+                    "unauthorized"
                 ]
-            ])->setStatusCode(401);
-        }
+            ]
+        ])->setStatusCode(401);
     }
 }

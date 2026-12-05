@@ -26,11 +26,13 @@ class UserService
         $token = $this->generateUuid();
 
         $user = [
-            'username'  => $data['username'],
-            'email'     => $data['email'],
-            'password'  => $password,
-            'token'     => $token,
-            'expiresIn' => 100000,
+            'username'         => $data['username'],
+            'email'            => $data['email'],
+            'password'         => $password,
+            'token'            => $token,
+            'expiresIn'        => $this->tokenTtlDays(),
+            'token_expires_at' => $this->tokenExpiresAt(),
+            'role'             => $data['role'] ?? 'operator',
         ];
 
         if (!empty($data['phone'])) {
@@ -89,7 +91,8 @@ class UserService
         }
 
         $user->token = $this->generateUuid();
-        $user->expiresIn = 10000;
+        $user->expiresIn = $this->tokenTtlDays();
+        $user->token_expires_at = $this->tokenExpiresAt();
         $user->save();
 
         return $user;
@@ -100,9 +103,25 @@ class UserService
         $user = $this->findById();
 
         $user->token = null;
+        $user->token_expires_at = null;
         $user->save();
 
         return true;
+    }
+
+    private function tokenTtlHours(): int
+    {
+        return max(1, (int) config('auth.token_ttl_hours', 24));
+    }
+
+    private function tokenTtlDays(): int
+    {
+        return (int) ceil($this->tokenTtlHours() / 24);
+    }
+
+    private function tokenExpiresAt()
+    {
+        return now()->addHours($this->tokenTtlHours());
     }
 
     public function validateUsernameExists($userName)

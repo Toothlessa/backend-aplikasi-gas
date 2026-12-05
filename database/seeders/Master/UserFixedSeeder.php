@@ -18,6 +18,9 @@ class UserFixedSeeder extends Seeder
             'email' => 'muhrenan@gmail.com',
             'password' => Hash::make('rahasia'),
             'phone' => '087770364644',
+            'role' => 'admin',
+            'expiresIn' => null,
+            'token_expires_at' => null,
         ]);
     }
 }

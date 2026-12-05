@@ -27,9 +27,18 @@ class User extends Model implements Authenticatable
         'phone',
         'token',
         'expiresIn',
+        'token_expires_at',
+        'role',
         'created_by',
         'updated_by',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'token_expires_at' => 'datetime',
+        ];
+    }
 
     public function getAuthIdentifierName()
     {

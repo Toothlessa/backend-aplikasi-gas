@@ -18,6 +18,9 @@ class UserSeeder extends Seeder
             'password' => Hash::make('test'),
             'token' => 'test',
             'email' => 'test@pzn.com',
+            'role' => 'admin',
+            'expiresIn' => 1,
+            'token_expires_at' => now()->addDay(),
         ]);
 
         User::create([
@@ -25,6 +28,9 @@ class UserSeeder extends Seeder
             'password' => Hash::make('test'),
             'token' => 'test1',
             'email' => 'test1@pzn.com',
+            'role' => 'admin',
+            'expiresIn' => 1,
+            'token_expires_at' => now()->addDay(),
         ]);
     }
 }

@@ -18,6 +18,8 @@ return [
         'passwords' => env('AUTH_PASSWORD_BROKER', 'users'),
     ],
 
+    'token_ttl_hours' => (int) env('AUTH_TOKEN_TTL_HOURS', 24),
+
     /*
     |--------------------------------------------------------------------------
     | Authentication Guards
