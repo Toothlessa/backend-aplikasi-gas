@@ -24,9 +24,10 @@ class ReceivablePaymentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'amount'         => ['required', 'numeric', 'min:1'],
-            'payment_method' => ['required', 'string', 'in:CASH,TRANSFER,QRIS,DEBIT,PARTIAL'],
-            'description'    => ['nullable', 'string', 'max:100'],
+            'amount'            => ['required', 'numeric', 'min:1'],
+            'payment_method'    => ['required', 'string', 'in:CASH,TRANSFER,QRIS,DEBIT,PARTIAL'],
+            'payment_method_id' => ['nullable', 'integer', 'exists:payment_methods,id'],
+            'description'       => ['nullable', 'string', 'max:100'],
         ];
     }
 

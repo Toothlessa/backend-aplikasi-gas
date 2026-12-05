@@ -22,6 +22,7 @@ class ReceivablePayment extends Model
         'payment_date',
         'amount',
         'payment_method',
+        'payment_method_id',
         'description',
     ];
 
@@ -29,5 +30,10 @@ class ReceivablePayment extends Model
     public function receivable(): BelongsTo
     {
         return $this->belongsTo(Receivable::class, "receivable_id", "id");
+    }
+
+    public function paymentMethod(): BelongsTo
+    {
+        return $this->belongsTo(PaymentMethod::class, "payment_method_id", "id");
     }
 }

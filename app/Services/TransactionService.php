@@ -152,6 +152,7 @@ class TransactionService
                 'quantity'          => $transactionQuantity,
                 'price'             => $amount,
                 'payment_method'    => $paymentMethod,
+                'payment_method_id' => $data['payment_method_id'] ?? null,
                 'paid_amount'       => $paidAmount,
                 'description'       => $description,
             ];
@@ -296,13 +297,14 @@ class TransactionService
                  * - key 'price' matches autoUpdateReceivableFromTransaction expectation
                  */
                 $dataReceivable = [
-                    'customer_id'    => $customer->id,
-                    'item_id'        => $masterItem->id,
-                    'quantity'       => $transactionQuantity,
-                    'price'          => $amount,
-                    'payment_method' => $paymentMethod,
-                    'paid_amount'    => $paidAmount,
-                    'description'    => $description,
+                    'customer_id'       => $customer->id,
+                    'item_id'           => $masterItem->id,
+                    'quantity'          => $transactionQuantity,
+                    'price'             => $amount,
+                    'payment_method'    => $paymentMethod,
+                    'payment_method_id' => $data['payment_method_id'] ?? null,
+                    'paid_amount'       => $paidAmount,
+                    'description'       => $description,
                 ];
 
                 # Auto-update receivable from transaction

@@ -12,14 +12,17 @@ class ReceivableService
     protected $receivableRepository;
     protected $receivableItemService;
     protected $receivablePaymentService;
+    protected $paymentMethodService;
 
     public function __construct(ReceivableRepository $receivableRepository, 
     ReceivableItemService $receivableItemService,
-    ReceivablePaymentService $receivablePaymentService)
+    ReceivablePaymentService $receivablePaymentService,
+    PaymentMethodService $paymentMethodService)
     {
         $this->receivableRepository = $receivableRepository;
         $this->receivableItemService = $receivableItemService;
         $this->receivablePaymentService = $receivablePaymentService;
+        $this->paymentMethodService = $paymentMethodService;
     }
 
     public function createReceivableTransaction($data)
@@ -44,9 +47,11 @@ class ReceivableService
             # Calculate total amount receivable
             $total_amount = $data['price'] * $data['quantity'];
 
+            # Resolve payment method snapshot
+            $paymentMethod = $this->resolvePaymentMethod($data);
+
             # Set Paid Amount
             $paymentResult = $this->resolvePaymentStatus(
-                $data['payment_method'],
                 $total_amount,
                 $data['paid_amount'] ?? null
             );
@@ -84,10 +89,11 @@ class ReceivableService
 
             # prepare receivable payment data
             $receivablePaymentData = [
-                "receivable_id" => $receivable->id,
-                "amount"        => $paymentResult['paid_amount'],
-                "payment_method"=> $data["payment_method"],
-                "description"   => "Auto Create Payment " . $invoice_number . " payment method " . $data["payment_method"],
+                "receivable_id"     => $receivable->id,
+                "amount"            => $paymentResult['paid_amount'],
+                "payment_method"    => $paymentMethod['code'],
+                "payment_method_id" => $paymentMethod['id'],
+                "description"       => "Auto Create Payment " . $invoice_number . " payment method " . $paymentMethod['code'],
             ];
             
             # create receivable payment
@@ -116,12 +122,11 @@ class ReceivableService
             $price          = $data['price'];
             $description    = $data['description'];
             $totalAmount    = $price * $quantity;
-            $paymentMethod  = $data['payment_method'];
+            $paymentMethod  = $this->resolvePaymentMethod($data);
             $paidAmount     = $data['paid_amount'];
 
             # Set Paid Amount
             $paymentResult = $this->resolvePaymentStatus(
-                $paymentMethod,
                 $totalAmount,
                 $paidAmount ?? null
             );
@@ -152,10 +157,11 @@ class ReceivableService
             $this->receivableItemService->autoUpdateReceivableItemFromTransaction($receivable->id, $receivableItemData);
 
             $receivablePaymentData = [
-                "receivable_id" => $receivable->id,
-                "amount"        => $paymentResult['paid_amount'],
-                "payment_method"=> $paymentMethod,
-                "description"   => "Payment " . $receivable->invoice_number . " payment method " . $paymentMethod,
+                "receivable_id"     => $receivable->id,
+                "amount"            => $paymentResult['paid_amount'],
+                "payment_method"    => $paymentMethod['code'],
+                "payment_method_id" => $paymentMethod['id'],
+                "description"       => "Payment " . $receivable->invoice_number . " payment method " . $paymentMethod['code'],
             ];  
 
             $this->receivablePaymentService->autoUpdateReceivablePaymentFromTransaction($receivable->id, $receivablePaymentData);
@@ -175,9 +181,9 @@ class ReceivableService
         return $this->receivableRepository->getByCustomerId($customerId);
     }
 
-    public function getOutstanding(?int $customerId = null)
+    public function getOutstanding(?int $customerId = null, ?string $status = null)
     {
-        return $this->receivableRepository->getOutstanding($customerId);
+        return $this->receivableRepository->getOutstanding($customerId, $status);
     }
 
     public function getSummary(): array
@@ -205,18 +211,21 @@ class ReceivableService
                 ], 400));
             }
 
+            $paymentMethod = $this->resolvePaymentMethod($data);
+
             # Create payment record
             $this->receivablePaymentService->createPayment([
-                'receivable_id'  => $receivable->id,
-                'amount'         => $paymentAmount,
-                'payment_method' => $data['payment_method'],
-                'description'    => $data['description'] ?? ('Pembayaran ' . $receivable->invoice_number),
-                'created_by'     => $user->id,
+                'receivable_id'     => $receivable->id,
+                'amount'            => $paymentAmount,
+                'payment_method'    => $paymentMethod['code'],
+                'payment_method_id' => $paymentMethod['id'],
+                'description'       => $data['description'] ?? ('Pembayaran ' . $receivable->invoice_number),
+                'created_by'        => $user->id,
             ]);
 
             # Update receivable paid_amount & status
             $newPaidAmount = $receivable->paid_amount + $paymentAmount;
-            $newStatus = ($newPaidAmount >= $receivable->total_amount) ? 'PAID' : 'PARTIAL';
+            $newStatus = $this->resolvePaymentStatus($receivable->total_amount, $newPaidAmount)['status'];
 
             $this->receivableRepository->updateReceivableTransaction($receivable, [
                 'paid_amount' => $newPaidAmount,
@@ -288,29 +297,39 @@ class ReceivableService
         });
     }
 
-    private function resolvePaymentStatus(string $paymentMethod, 
-                                          float $totalAmount, 
-                                          ?float $paidAmount = null): array
+    private function resolvePaymentStatus(float $totalAmount, ?float $paidAmount = null): array
     {
-        switch ($paymentMethod) {
-            case 'CASH':
-                return [
-                    'status'      => 'PAID',
-                    'paid_amount' => $totalAmount,
-                ];
+        $paidAmount = max(0, (int) ($paidAmount ?? 0));
+        $totalAmount = (int) $totalAmount;
 
-            case 'PARTIAL':
-                return [
-                    'status'      => 'PARTIAL',
-                    'paid_amount' => $paidAmount ?? 0,
-                ];
-
-            default:
-                return [
-                    'status'      => 'UNPAID',
-                    'paid_amount' => 0,
-                ];
+        if ($paidAmount <= 0) {
+            $status = 'UNPAID';
+        } elseif ($paidAmount < $totalAmount) {
+            $status = 'PARTIAL';
+        } else {
+            $status = 'PAID';
         }
+
+        return [
+            'status'      => $status,
+            'paid_amount' => $paidAmount,
+        ];
     }
 
+    private function resolvePaymentMethod(array $data): array
+    {
+        if (! empty($data['payment_method_id'])) {
+            $paymentMethod = $this->paymentMethodService->findActiveByIdOrFail((int) $data['payment_method_id']);
+
+            return [
+                'id'   => $paymentMethod->id,
+                'code' => $paymentMethod->code,
+            ];
+        }
+
+        return [
+            'id'   => null,
+            'code' => strtoupper((string) $data['payment_method']),
+        ];
+    }
 }

@@ -105,6 +105,20 @@ class TitipTabungRepository
         return $minDate ? (string) $minDate : null;
     }
 
+    public function getPending(): Collection
+    {
+        return TitipTabung::query()
+            ->with(['customer', 'masterItem'])
+            ->whereIn('status', [
+                StatusTitipTabung::DITITIPKAN->value,
+                StatusTitipTabung::SEBAGIAN->value,
+            ])
+            ->whereColumn('jumlah_diambil', '<', 'jumlah')
+            ->orderBy('tanggal_titip')
+            ->orderBy('id')
+            ->get();
+    }
+
     public function getRingkasan(): Collection
     {
         return DB::table('titip_tabung as tt')

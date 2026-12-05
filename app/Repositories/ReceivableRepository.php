@@ -63,12 +63,19 @@ class ReceivableRepository
             ->get();
     }
 
-    public function getOutstanding(?int $customerId = null): Collection
+    public function getOutstanding(?int $customerId = null, ?string $status = null): Collection
     {
-        $query = Receivable::with(['customer', 'receivableItems.masterItem', 'receivablePayment'])
-            ->whereIn('status', ['UNPAID', 'PARTIAL'])
+        $status = $status ? strtoupper($status) : null;
+
+        $query = Receivable::with(['customer', 'source', 'receivableItems.masterItem', 'receivablePayment'])
             ->where('remaining_amount', '>', 0)
             ->orderByDesc('invoice_date');
+
+        if ($status && in_array($status, ['UNPAID', 'PARTIAL'], true)) {
+            $query->where('status', $status);
+        } else {
+            $query->whereIn('status', ['UNPAID', 'PARTIAL']);
+        }
 
         if ($customerId) {
             $query->where('customer_id', $customerId);

@@ -19,11 +19,12 @@ class ReceivablePaymentService
     {
         $receivablePaymentData = [
             'payment_date'   => $data['payment_date'] ?? Carbon::now(),
-            'receivable_id'  => $data['receivable_id'],
-            'amount'         => (int) $data['amount'],
-            'payment_method' => $data['payment_method'],
-            'description'    => $data['description'] ?? null,
-            'created_by'     => $data['created_by'] ?? null,
+            'receivable_id'     => $data['receivable_id'],
+            'amount'            => (int) $data['amount'],
+            'payment_method'    => $data['payment_method'],
+            'payment_method_id' => $data['payment_method_id'] ?? null,
+            'description'       => $data['description'] ?? null,
+            'created_by'        => $data['created_by'] ?? null,
         ];
 
         return $this->receivablePaymentRepository->createReceivablePayment($receivablePaymentData);
@@ -36,11 +37,12 @@ class ReceivablePaymentService
 
         #prepare data receivable payment
         $receivablePaymentData = [
-            "payment_date"  => $paymentDate,
-            "receivable_id" => $data["receivable_id"],
-            "amount"        => $data["amount"],
-            "payment_method"=> $data["payment_method"],
-            "description"   => $data["description"],
+            "payment_date"      => $paymentDate,
+            "receivable_id"     => $data["receivable_id"],
+            "amount"            => $data["amount"],
+            "payment_method"    => $data["payment_method"],
+            "payment_method_id" => $data["payment_method_id"] ?? null,
+            "description"       => $data["description"],
         ];
 
         return $this->receivablePaymentRepository->createReceivablePayment($receivablePaymentData);
@@ -58,9 +60,10 @@ class ReceivablePaymentService
         
         # prepare receivable payment data
         $receivablePaymentData = [
-            "amount"        => $amount,
-            "payment_method"=> $paymentMethod,
-            "description"   => $description,
+            "amount"            => $amount,
+            "payment_method"    => $paymentMethod,
+            "payment_method_id" => $data["payment_method_id"] ?? null,
+            "description"       => $description,
         ];
 
         return $this->receivablePaymentRepository->updateReceivablePayment($receivablePayment, $receivablePaymentData);

@@ -4,8 +4,10 @@ use App\Http\Controllers\AssetController;
 use App\Http\Controllers\AssetOwnerController;
 use App\Http\Controllers\CategoryItemController;
 use App\Http\Controllers\CustomerController;
+use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DebtController;
 use App\Http\Controllers\MasterItemController;
+use App\Http\Controllers\PaymentMethodController;
 use App\Http\Controllers\ReceivableController;
 use App\Http\Controllers\StockItemController;
 use App\Http\Controllers\TitipTabungController;
@@ -151,6 +153,28 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
         Route::get('details/{ownerId}/{itemId}', 'getDetailAsset')
             ->whereNumber('ownerId')
             ->whereNumber('itemId');
+    });
+
+    /*
+    |--------------------------------------------------------------------------
+    | Payment Methods
+    |--------------------------------------------------------------------------
+    */
+    Route::prefix('payment-methods')->controller(PaymentMethodController::class)->group(function () {
+        Route::get('/', 'index')->middleware('role:admin,operator');
+        Route::post('/', 'store')->middleware('role:admin');
+        Route::put('{id}', 'update')->whereNumber('id')->middleware('role:admin');
+        Route::patch('{id}/deactivate', 'deactivate')->whereNumber('id')->middleware('role:admin');
+    });
+
+    /*
+    |--------------------------------------------------------------------------
+    | Dashboard
+    |--------------------------------------------------------------------------
+    */
+    Route::prefix('dashboard')->controller(DashboardController::class)->group(function () {
+        Route::get('outstanding-payments', 'outstandingPayments');
+        Route::get('pending-titip-kirim', 'pendingTitipKirim');
     });
 
     /*

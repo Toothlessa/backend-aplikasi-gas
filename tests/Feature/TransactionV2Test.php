@@ -65,7 +65,7 @@ class TransactionV2Test extends TestCase
             'description'    => 'Test Description V2',
             'amount'         => 19000,
             'payment_method' => 'CASH',
-            'paid_amount'    => 19000,
+            'paid_amount'    => 19000 * 3,
         ], $override);
     }
 

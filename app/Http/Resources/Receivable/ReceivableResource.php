@@ -45,11 +45,12 @@ class ReceivableResource extends JsonResource
             }),
             'payments'         => $this->receivablePayment?->map(function ($payment) {
                 return [
-                    'id'             => $payment->id,
-                    'payment_date'   => $payment->payment_date,
-                    'amount'         => (int) $payment->amount,
-                    'payment_method' => $payment->payment_method,
-                    'description'    => $payment->description,
+                    'id'                => $payment->id,
+                    'payment_date'      => $payment->payment_date,
+                    'amount'            => (int) $payment->amount,
+                    'payment_method'    => $payment->payment_method,
+                    'payment_method_id' => $payment->payment_method_id,
+                    'description'       => $payment->description,
                 ];
             }),
             'created_at'       => $this->created_at?->format('Y-m-d H:i:s'),

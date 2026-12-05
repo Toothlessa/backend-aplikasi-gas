@@ -28,8 +28,9 @@ class TransactionCreateRequest extends FormRequest
             'description'   => ['nullable', 'max:100'],
             'amount'        => ['required', 'numeric', 'min:0'],
             # payment
-            'payment_method'=> ['required', 'in:CASH,PARTIAL'],
-            'paid_amount'   => ['required', 'numeric', 'min:0'],
+            'payment_method'    => ['required', 'in:CASH,PARTIAL'],
+            'payment_method_id' => ['nullable', 'integer', 'exists:payment_methods,id'],
+            'paid_amount'       => ['required', 'numeric', 'min:0'],
         ];
     }
 
