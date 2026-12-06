@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Dashboard;
 
+use App\Models\Transaction;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -25,6 +26,7 @@ class DashboardOutstandingPaymentResource extends JsonResource
                 'trx_number' => $this->source->trx_number,
                 'description' => $this->source->description,
             ] : null,
+            'fulfillment' => $this->resolveFulfillment(),
             'customer' => $this->customer ? [
                 'id' => $this->customer->id,
                 'customer_name' => $this->customer->customer_name,
@@ -33,5 +35,43 @@ class DashboardOutstandingPaymentResource extends JsonResource
             ] : null,
             'created_at' => $this->created_at?->format('Y-m-d H:i:s'),
         ];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function resolveFulfillment(): ?array
+    {
+        if ($this->source_type !== (new Transaction)->getMorphClass()) {
+            return null;
+        }
+
+        $source = $this->source;
+
+        if (! $source instanceof Transaction) {
+            return null;
+        }
+
+        if ($source->pengiriman) {
+            return [
+                'type' => 'KIRIM',
+                'id' => $source->pengiriman->id,
+                'status' => $source->pengiriman->status?->value,
+                'jumlah' => (int) $source->pengiriman->jumlah,
+                'sisa' => (int) $source->pengiriman->sisa,
+            ];
+        }
+
+        if ($source->titipTabung) {
+            return [
+                'type' => 'TITIP',
+                'id' => $source->titipTabung->id,
+                'status' => $source->titipTabung->status?->value,
+                'jumlah' => (int) $source->titipTabung->jumlah,
+                'sisa' => (int) $source->titipTabung->sisa,
+            ];
+        }
+
+        return null;
     }
 }

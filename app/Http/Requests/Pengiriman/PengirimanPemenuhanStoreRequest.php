@@ -22,6 +22,10 @@ class PengirimanPemenuhanStoreRequest extends FormRequest
             'jumlah' => ['required', 'integer', 'min:1'],
             'tanggal_pemenuhan' => ['nullable', 'date'],
             'catatan' => ['nullable', 'string', 'max:1000'],
+            'payment' => ['nullable', 'array'],
+            'payment.amount' => ['required_with:payment', 'numeric', 'min:1'],
+            'payment.payment_method_id' => ['nullable', 'integer', 'exists:payment_methods,id'],
+            'payment.payment_method' => ['nullable', 'string', 'max:50'],
         ];
     }
 

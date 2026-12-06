@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\StatusTitipTabung;
 use App\Models\Customer;
 use App\Models\MasterItem;
+use App\Models\PaymentMethod;
 use App\Models\StockItem;
 use App\Models\TitipTabung;
 use App\Models\User;
@@ -598,5 +599,112 @@ class TitipTabungTest extends TestCase
         $this->postJson('/api/titip-tabung/1/pengambilan', ['jumlah' => 1])->assertStatus(401);
         $this->postJson('/api/titip-tabung/1/pengambilan/1/void', ['alasan' => 'Test'])->assertStatus(401);
         $this->postJson('/api/titip-tabung/1/batalkan')->assertStatus(401);
+    }
+
+    private function createTitipTransaction(int $quantity = 4, int $amount = 20000, int $paidAmount = 0): array
+    {
+        $response = $this->postJson('/api/transactions', [
+            'customer_id' => $this->customer->id,
+            'item_id' => $this->masterItem->id,
+            'quantity' => $quantity,
+            'amount' => $amount,
+            'payment_method' => 'PARTIAL',
+            'paid_amount' => $paidAmount,
+            'fulfillment_type' => 'TITIP',
+        ], $this->authHeader())
+            ->assertStatus(201);
+
+        $trxId = $response->json('data.id');
+        $titip = TitipTabung::where('transaction_id', $trxId)->firstOrFail();
+
+        return [$trxId, $titip];
+    }
+
+    public function test_pengambilan_dengan_pelunasan_penuh_melunasi_piutang_dan_menyelesaikan_titip(): void
+    {
+        [$trxId, $titip] = $this->createTitipTransaction(4, 20000, 0);
+        $cashMethod = PaymentMethod::where('code', 'CASH')->firstOrFail();
+
+        $this->postJson("/api/titip-tabung/{$titip->id}/pengambilan", [
+            'jumlah' => 4,
+            'tanggal_ambil' => now()->format('Y-m-d'),
+            'payment' => [
+                'amount' => 80000,
+                'payment_method_id' => $cashMethod->id,
+            ],
+        ], $this->authHeader())
+            ->assertStatus(201)
+            ->assertJsonPath('data.jumlah_diambil', 4)
+            ->assertJsonPath('data.status', 'selesai')
+            ->assertJsonPath('data.receivable.status', 'PAID')
+            ->assertJsonPath('data.receivable.paid_amount', 80000)
+            ->assertJsonPath('data.receivable.remaining_amount', 0);
+
+        $this->assertDatabaseHas('receivables', [
+            'source_id' => $trxId,
+            'status' => 'PAID',
+            'paid_amount' => 80000,
+            'remaining_amount' => 0,
+        ]);
+
+        $this->assertDatabaseHas('receivable_payments', [
+            'amount' => 80000,
+            'payment_method' => 'CASH',
+        ]);
+    }
+
+    public function test_pembayaran_melebihi_sisa_piutang_pada_pengambilan_gagal_422_dan_rollback(): void
+    {
+        [$trxId, $titip] = $this->createTitipTransaction(4, 20000, 0);
+
+        $this->postJson("/api/titip-tabung/{$titip->id}/pengambilan", [
+            'jumlah' => 4,
+            'tanggal_ambil' => now()->format('Y-m-d'),
+            'payment' => [
+                'amount' => 80001,
+                'payment_method' => 'CASH',
+            ],
+        ], $this->authHeader())
+            ->assertStatus(422)
+            ->assertJsonStructure(['message', 'errors' => ['payment.amount']]);
+
+        $titip->refresh();
+
+        $this->assertSame(0, (int) $titip->jumlah_diambil);
+        $this->assertSame('dititipkan', $titip->status->value);
+        $this->assertDatabaseMissing('titip_tabung_pengambilan', [
+            'titip_tabung_id' => $titip->id,
+        ]);
+        $this->assertDatabaseHas('receivables', [
+            'source_id' => $trxId,
+            'status' => 'UNPAID',
+            'remaining_amount' => 80000,
+        ]);
+    }
+
+    public function test_dashboard_pending_menampilkan_receivable_dan_outstanding_menampilkan_fulfillment_titip(): void
+    {
+        [$trxId, $titip] = $this->createTitipTransaction(3, 20000, 0);
+
+        $pending = $this->getJson('/api/dashboard/pending-titip-kirim', $this->authHeader())
+            ->assertStatus(200);
+
+        $item = collect($pending->json('data'))->firstWhere('type', 'TITIP');
+
+        $this->assertNotNull($item);
+        $this->assertSame('UNPAID', $item['receivable']['status']);
+        $this->assertSame(60000, $item['receivable']['remaining_amount']);
+
+        $outstanding = $this->getJson('/api/dashboard/outstanding-payments', $this->authHeader())
+            ->assertStatus(200);
+
+        $receivable = collect($outstanding->json('data'))->firstWhere('source_id', $trxId);
+
+        $this->assertNotNull($receivable);
+        $this->assertSame('TITIP', $receivable['fulfillment']['type']);
+        $this->assertSame($titip->id, $receivable['fulfillment']['id']);
+        $this->assertSame('dititipkan', $receivable['fulfillment']['status']);
+        $this->assertSame(3, $receivable['fulfillment']['jumlah']);
+        $this->assertSame(3, $receivable['fulfillment']['sisa']);
     }
 }

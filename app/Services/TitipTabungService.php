@@ -16,7 +16,8 @@ use Illuminate\Support\Facades\DB;
 class TitipTabungService
 {
     public function __construct(
-        protected TitipTabungRepository $repository
+        protected TitipTabungRepository $repository,
+        protected ReceivableService $receivableService
     ) {}
 
     public function list(array $filters = [], int $perPage = 15): LengthAwarePaginator
@@ -256,7 +257,17 @@ class TitipTabungService
                 'status' => $newStatus,
             ]);
 
-            return $updated->fresh(['customer', 'masterItem', 'user', 'pengambilan.user']);
+            if (! empty($data['payment'])) {
+                $this->receivableService->addPaymentForTransaction(
+                    (int) $titipTabung->transaction_id,
+                    array_merge($data['payment'], [
+                        'payment_date' => $tanggalAmbil->toDateString(),
+                    ]),
+                    $user
+                );
+            }
+
+            return $updated->fresh(['customer', 'masterItem', 'user', 'pengambilan.user', 'transaction.receivables']);
         });
     }
 

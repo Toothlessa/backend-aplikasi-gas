@@ -13,7 +13,7 @@ class PengirimanRepository
     public function paginate(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
         $query = Pengiriman::query()
-            ->with(['customer', 'masterItem', 'user'])
+            ->with(['customer', 'masterItem', 'user', 'transaction.receivables'])
             ->orderByDesc('tanggal_kirim')
             ->orderByDesc('id');
 
@@ -45,7 +45,7 @@ class PengirimanRepository
 
     public function findById(int $id): ?Pengiriman
     {
-        return Pengiriman::with(['customer', 'masterItem', 'user', 'pemenuhan.user'])
+        return Pengiriman::with(['customer', 'masterItem', 'user', 'pemenuhan.user', 'transaction.receivables'])
             ->find($id);
     }
 
@@ -105,7 +105,7 @@ class PengirimanRepository
     public function getPending(): Collection
     {
         return Pengiriman::query()
-            ->with(['customer', 'masterItem'])
+            ->with(['customer', 'masterItem', 'transaction.receivables'])
             ->whereIn('status', [
                 StatusPengiriman::PENDING->value,
                 StatusPengiriman::SEBAGIAN->value,

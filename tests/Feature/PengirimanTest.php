@@ -267,4 +267,116 @@ class PengirimanTest extends TestCase
         $this->assertContains('TITIP', $types);
         $this->assertContains('KIRIM', $types);
     }
+
+    private function createKirimTransaction(int $quantity = 5, int $amount = 20000, int $paidAmount = 0): array
+    {
+        $response = $this->withHeaders(['Authorization' => 'tes'])
+            ->postJson('/api/transactions', [
+                'customer_id' => $this->customer->id,
+                'item_id' => $this->item->id,
+                'quantity' => $quantity,
+                'amount' => $amount,
+                'payment_method' => 'PARTIAL',
+                'payment_method_id' => $this->cashMethod->id,
+                'paid_amount' => $paidAmount,
+                'fulfillment_type' => 'KIRIM',
+            ])
+            ->assertStatus(201);
+
+        $trxId = $response->json('data.id');
+        $pengiriman = Pengiriman::where('transaction_id', $trxId)->firstOrFail();
+
+        return [$trxId, $pengiriman];
+    }
+
+    public function test_pemenuhan_dengan_pelunasan_penuh_melunasi_piutang_dan_menyelesaikan_pengiriman(): void
+    {
+        [$trxId, $pengiriman] = $this->createKirimTransaction(5, 20000, 0);
+
+        $this->withHeaders(['Authorization' => 'token-operator'])
+            ->postJson("/api/pengiriman/{$pengiriman->id}/pemenuhan", [
+                'jumlah' => 5,
+                'tanggal_pemenuhan' => now()->format('Y-m-d'),
+                'payment' => [
+                    'amount' => 100000,
+                    'payment_method_id' => $this->cashMethod->id,
+                ],
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('data.jumlah_terkirim', 5)
+            ->assertJsonPath('data.status', 'selesai')
+            ->assertJsonPath('data.receivable.status', 'PAID')
+            ->assertJsonPath('data.receivable.paid_amount', 100000)
+            ->assertJsonPath('data.receivable.remaining_amount', 0);
+
+        $this->assertDatabaseHas('receivables', [
+            'source_id' => $trxId,
+            'status' => 'PAID',
+            'paid_amount' => 100000,
+            'remaining_amount' => 0,
+        ]);
+
+        $this->assertDatabaseHas('receivable_payments', [
+            'amount' => 100000,
+            'payment_method' => 'CASH',
+        ]);
+    }
+
+    public function test_pembayaran_melebihi_sisa_piutang_pada_pemenuhan_gagal_422_dan_rollback(): void
+    {
+        [$trxId, $pengiriman] = $this->createKirimTransaction(5, 20000, 0);
+
+        $this->withHeaders(['Authorization' => 'token-operator'])
+            ->postJson("/api/pengiriman/{$pengiriman->id}/pemenuhan", [
+                'jumlah' => 5,
+                'tanggal_pemenuhan' => now()->format('Y-m-d'),
+                'payment' => [
+                    'amount' => 100001,
+                    'payment_method' => 'CASH',
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonStructure(['message', 'errors' => ['payment.amount']]);
+
+        $pengiriman->refresh();
+
+        $this->assertSame(0, (int) $pengiriman->jumlah_terkirim);
+        $this->assertSame('pending', $pengiriman->status->value);
+        $this->assertDatabaseMissing('pengiriman_pemenuhan', [
+            'pengiriman_id' => $pengiriman->id,
+        ]);
+        $this->assertDatabaseHas('receivables', [
+            'source_id' => $trxId,
+            'status' => 'UNPAID',
+            'remaining_amount' => 100000,
+        ]);
+    }
+
+    public function test_dashboard_pending_menampilkan_receivable_dan_outstanding_menampilkan_fulfillment(): void
+    {
+        [$trxId, $pengiriman] = $this->createKirimTransaction(3, 20000, 0);
+
+        $pending = $this->withHeaders(['Authorization' => 'tes'])
+            ->getJson('/api/dashboard/pending-titip-kirim')
+            ->assertStatus(200);
+
+        $kirim = collect($pending->json('data'))->firstWhere('type', 'KIRIM');
+
+        $this->assertNotNull($kirim);
+        $this->assertSame('UNPAID', $kirim['receivable']['status']);
+        $this->assertSame(60000, $kirim['receivable']['remaining_amount']);
+
+        $outstanding = $this->withHeaders(['Authorization' => 'tes'])
+            ->getJson('/api/dashboard/outstanding-payments')
+            ->assertStatus(200);
+
+        $item = collect($outstanding->json('data'))->firstWhere('source_id', $trxId);
+
+        $this->assertNotNull($item);
+        $this->assertSame('KIRIM', $item['fulfillment']['type']);
+        $this->assertSame($pengiriman->id, $item['fulfillment']['id']);
+        $this->assertSame('pending', $item['fulfillment']['status']);
+        $this->assertSame(3, $item['fulfillment']['jumlah']);
+        $this->assertSame(3, $item['fulfillment']['sisa']);
+    }
 }

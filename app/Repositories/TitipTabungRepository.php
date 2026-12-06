@@ -14,7 +14,7 @@ class TitipTabungRepository
     public function paginate(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
         $query = TitipTabung::query()
-            ->with(['customer', 'masterItem', 'user'])
+            ->with(['customer', 'masterItem', 'user', 'transaction.receivables'])
             ->orderByDesc('tanggal_titip')
             ->orderByDesc('id');
 
@@ -42,7 +42,7 @@ class TitipTabungRepository
 
     public function findById(int $id): ?TitipTabung
     {
-        return TitipTabung::with(['customer', 'masterItem', 'user', 'pengambilan.user'])->find($id);
+        return TitipTabung::with(['customer', 'masterItem', 'user', 'pengambilan.user', 'transaction.receivables'])->find($id);
     }
 
     public function findByIdForUpdate(int $id): ?TitipTabung
@@ -115,7 +115,7 @@ class TitipTabungRepository
     public function getPending(): Collection
     {
         return TitipTabung::query()
-            ->with(['customer', 'masterItem'])
+            ->with(['customer', 'masterItem', 'transaction.receivables'])
             ->whereIn('status', [
                 StatusTitipTabung::DITITIPKAN->value,
                 StatusTitipTabung::SEBAGIAN->value,

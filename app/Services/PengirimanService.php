@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\DB;
 class PengirimanService
 {
     public function __construct(
-        protected PengirimanRepository $repository
+        protected PengirimanRepository $repository,
+        protected ReceivableService $receivableService
     ) {}
 
     public function list(array $filters = [], int $perPage = 15): LengthAwarePaginator
@@ -175,7 +176,17 @@ class PengirimanService
                 'status' => $status,
             ]);
 
-            return $updated->fresh(['customer', 'masterItem', 'user', 'pemenuhan.user']);
+            if (! empty($data['payment'])) {
+                $this->receivableService->addPaymentForTransaction(
+                    (int) $pengiriman->transaction_id,
+                    array_merge($data['payment'], [
+                        'payment_date' => $tanggalPemenuhan->toDateString(),
+                    ]),
+                    $user
+                );
+            }
+
+            return $updated->fresh(['customer', 'masterItem', 'user', 'pemenuhan.user', 'transaction.receivables']);
         });
     }
 

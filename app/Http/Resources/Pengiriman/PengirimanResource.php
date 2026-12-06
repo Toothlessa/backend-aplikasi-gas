@@ -15,6 +15,18 @@ class PengirimanResource extends JsonResource
         return [
             'id' => $this->id,
             'transaction_id' => $this->transaction_id,
+            'receivable' => $this->whenLoaded('transaction', function () {
+                $receivable = $this->transaction?->receivables;
+
+                return $receivable ? [
+                    'id' => $receivable->id,
+                    'invoice_number' => $receivable->invoice_number,
+                    'status' => $receivable->status,
+                    'total_amount' => (int) $receivable->total_amount,
+                    'paid_amount' => (int) $receivable->paid_amount,
+                    'remaining_amount' => (int) $receivable->remaining_amount,
+                ] : null;
+            }, null),
             'customer_id' => $this->customer_id,
             'customer' => $this->whenLoaded('customer', fn () => [
                 'id' => $this->customer->id,

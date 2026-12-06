@@ -18,7 +18,10 @@ class TransactionResource extends JsonResource
     return [
             'id' => $this->id,
             'trx_number' => $this->trx_number,
-            'description'=>$this->description,
+            'description' => $this->description,
+            'fulfillment_type' => $this->fulfillment_type instanceof \App\Enums\FulfillmentType
+                ? $this->fulfillment_type->value
+                : ($this->fulfillment_type ?? 'STANDARD'),
             'quantity'   => $this->quantity,
             'amount'     => $this->amount,
             'total'      => $this->total,

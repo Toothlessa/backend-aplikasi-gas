@@ -4,7 +4,7 @@
 > This document describes the implementation **as it exists in the repository** and is intended as context for future coding sessions.
 >
 > - **Verified against:** current working tree (analysed 2026-12-05)
-> - **Latest pass:** append-only stock ledger, stock adjustments, `gas_role`, role-based access, token expiry, rate limiting, CORS, and production deployment.
+> - **Latest pass:** append-only stock ledger, stock adjustments, `gas_role`, role-based access, token expiry, rate limiting, CORS, production deployment, plus pengiriman/titip fulfillment and atomic receivable payment on fulfillment/pickup.
 > - **Scope:** `app/`, `routes/`, `database/migrations/`, `database/seeders/`, `database/factories/`, `config/`, `tests/`, `composer.json`
 > - **Rule:** Anything not present in the source is marked as *not implemented* rather than assumed.
 > - **No application source code was modified when producing this document.**
@@ -166,9 +166,14 @@ Notes:
 | `cache`, `cache_locks` | `2026_12_04_000004_create_cache_tables.php` | Laravel cache columns | Supports database cache/rate-limiter storage |
 | `receivables` | `2026_02_03_143415_create_receivables_table.php` | `customer_id` FK, `invoice_number` (unique), `status`, `invoice_date`, `due_date`, `total_amount`, `paid_amount`, `remaining_amount`, `source_type`, `source_id` | Polymorphic source |
 | `receivable_items` | `2026_02_03_143419_create_receivable_item_table.php` | `receivable_id` FK, `item_id` FK, `qty`, `price`, `subtotal` | `subtotal` auto = price × qty |
-| `receivable_payments` | `2026_02_03_143420_create_receivable_payments_table.php` | `receivable_id` FK, `payment_date`, `amount`, `payment_method`, `description` | |
-| `titip_tabung` | `2026_12_02_102500_create_titip_tabung_table.php` + `2026_12_03_041500_upgrade_titip_tabung_for_partial_pickup.php` | `customer_id` FK, `item_id` FK, `jumlah`, `jumlah_diambil`, `tanggal_titip`, `status`, `biaya`, `catatan`, `user_id` FK, soft deletes | Partial pickup upgrade adds `jumlah_diambil`, drops `tanggal_ambil` |
+| `receivable_payments` | `2026_02_03_143420_create_receivable_payments_table.php` + `2026_12_05_000002_add_payment_method_id_to_receivable_payments_table.php` | `receivable_id` FK, `payment_date`, `amount`, `payment_method`, `payment_method_id` FK nullable, `description` | `payment_method_id` references `payment_methods` |
+| `titip_tabung` | `2026_12_02_102500_create_titip_tabung_table.php` + `2026_12_03_041500_upgrade_titip_tabung_for_partial_pickup.php` + `2026_12_05_000004_add_transaction_id_to_titip_tabung_table.php` | `customer_id` FK, `item_id` FK, `jumlah`, `jumlah_diambil`, `tanggal_titip`, `status`, `biaya`, `catatan`, `user_id` FK, `transaction_id` FK nullable, soft deletes | Partial pickup upgrade adds `jumlah_diambil`, drops `tanggal_ambil` |
 | `titip_tabung_pengambilan` | `2026_12_03_041500_upgrade_titip_tabung_for_partial_pickup.php` | `titip_tabung_id` FK, `jumlah`, `tanggal_ambil`, `catatan`, `user_id`, `voided_at`, `void_reason`, `voided_by` | Pickup history with void audit |
+| `payment_methods` | `2026_12_05_000001_create_payment_methods_table.php` | `code` (unique), `name`, `is_active`, `sort_order` | Seeded with `CASH` and `QRIS` |
+| `pengiriman` | `2026_12_05_000005_create_pengiriman_table.php` | `transaction_id` FK nullable, `customer_id` FK, `item_id` FK, `tanggal_kirim`, `jumlah`, `jumlah_terkirim`, `status`, `catatan`, `user_id` FK | Delivery fulfillment plan; `status` is pending/sebagian/selesai/dibatalkan |
+| `pengiriman_pemenuhan` | `2026_12_05_000006_create_pengiriman_pemenuhan_table.php` | `pengiriman_id` FK, `jumlah`, `tanggal_pemenuhan`, `catatan`, `user_id`, `voided_at`, `void_reason`, `voided_by` | Delivery fulfillment history with void audit |
+
+`transactions` also has `fulfillment_type` (`STANDARD`/`KIRIM`/`TITIP`, default `STANDARD`) added by `2026_12_05_000003_add_fulfillment_type_to_transactions_table.php`.
 
 ### 3.2 Relationships (as implemented in models)
 
@@ -229,6 +234,17 @@ Notes:
 **TitipTabungPengambilan**
 - `titipTabung()`, `user()`, `voidedByUser()` → BelongsTo
 - Accessor `is_void = voided_at !== null`
+
+**Pengiriman** (`app/Models/Pengiriman.php`)
+- `transaction()`, `customer()`, `masterItem()`, `user()` → BelongsTo
+- `pemenuhan()` → HasMany `PengirimanPemenuhan` ordered by `tanggal_pemenuhan DESC, id DESC`
+- Accessor `sisa = max(0, jumlah - jumlah_terkirim)`; casts `status` to `StatusPengiriman`
+
+**PengirimanPemenuhan**
+- `pengiriman()`, `user()` → BelongsTo
+- Accessor `is_void = voided_at !== null`
+
+**Transaction** also exposes `pengiriman()` (HasOne) and `titipTabung()` (HasOne) so a transaction's fulfillment can be resolved from either direction.
 
 ### 3.3 Constraints, casts, and hooks
 
@@ -387,6 +403,35 @@ Optional query params for `GET /api/receivables`: `status`, `customer_id`. Optio
 
 List query params (`TitipTabungIndexRequest`): `status`, `tanggal_dari`, `tanggal_sampai`, `search`, `per_page` (max 100).
 
+#### Pengiriman (Kirim)
+
+| Method | Endpoint | Controller method | Service |
+|---|---|---|---|
+| GET | `/api/pengiriman` | `PengirimanController@index` | `PengirimanService@list` |
+| POST | `/api/pengiriman` | `PengirimanController@store` | `PengirimanService@create` |
+| GET | `/api/pengiriman/{id}` | `PengirimanController@show` | `PengirimanService@findById` |
+| POST | `/api/pengiriman/{id}/pemenuhan` | `PengirimanController@storePemenuhan` | `PengirimanService@catatPemenuhan` |
+| POST | `/api/pengiriman/{id}/pemenuhan/{pemenuhanId}/void` | `PengirimanController@voidPemenuhan` | `PengirimanService@voidPemenuhan` |
+| POST | `/api/pengiriman/{id}/batalkan` | `PengirimanController@batalkan` | `PengirimanService@batalkan` |
+
+`POST /api/pengiriman/{id}/pemenuhan` accepts an optional `payment` object:
+`payment.amount` (required when present, numeric, min 1), `payment.payment_method_id`
+(nullable, exists in `payment_methods`), and `payment.payment_method` (nullable, max 50).
+Void and cancel are admin-only.
+
+#### Dashboard
+
+| Method | Endpoint | Controller method | Service |
+|---|---|---|---|
+| GET | `/api/dashboard/outstanding-payments` | `DashboardController@outstandingPayments` | `DashboardService@getOutstandingPayments` |
+| GET | `/api/dashboard/pending-titip-kirim` | `DashboardController@pendingTitipKirim` | `DashboardService@getPendingTitipKirim` |
+
+`outstanding-payments` items include a `fulfillment` object
+(`{ type: 'KIRIM'|'TITIP', id, status, jumlah, sisa }`) resolved from the transaction source,
+or `null` for `STANDARD` transactions. `pending-titip-kirim` items include the linked
+`receivable` summary (`{ id, invoice_number, status, total_amount, paid_amount, remaining_amount }`)
+or `null` when the record has no transaction/receivable.
+
 ### 4.3 Response shapes (examples of actual conventions)
 
 - Single resource: `{ "data": { ... } }` via `JsonResource`.
@@ -442,20 +487,21 @@ Files: `app/Http/Controllers/`.
 | `MasterItemService` | create/update, item-code generation, uniqueness, filtered queries, deactivate/reactivate |
 | `StockItemService` | append stock movements (`PURCHASE`, `SALE`, `SALE_REVERSAL`, `ADJUSTMENT`), attach transaction id, guard legacy updates, aggregate current/detail/display metrics |
 | `TransactionService` | atomic create/update of transaction + append-only stock ledger + receivable; reversal on stock-affecting edits; negative-stock warnings; trx number generation; reports |
-| `ReceivableService` | auto create/update receivable from transaction, list/detail/summary/outstanding, add payment, invoice generation |
+| `ReceivableService` | auto create/update receivable from transaction, list/detail/summary/outstanding, add payment, transaction-sourced payment for fulfillment/pickup, invoice generation |
 | `ReceivableItemService` | create/update receivable line item (subtotal via model hook) |
 | `ReceivablePaymentService` | create/update receivable payment |
 | `DebtService` | legacy debt create/update/query + business rule "at least one amount non-zero" |
 | `AssetOwnerService` | owner create/update/deactivate, name uniqueness |
 | `AssetService` | asset create/update with direction normalization, summaries/details, empty-gas aggregation |
-| `TitipTabungService` | consignment create/update/cancel/delete, pickup recording, void with audit, status derivation, summary |
+| `TitipTabungService` | consignment create/update/cancel/delete, pickup recording (optionally with atomic payment), void with audit, status derivation, summary |
+| `PengirimanService` | delivery create/update/sync, fulfillment recording (optionally with atomic payment), void fulfillment, cancel |
 
 ### 5.3 Repositories (query layer)
 
 Repositories contain Eloquent/`DB::table` queries. Some services bypass them for model saves. Repositories generally do **not** contain business rules.
 
 `app/Repositories/`:
-`AssetOwnerRepository`, `AssetRepository`, `CategoryItemRepository`, `CustomerRepository`, `DebtRepository`, `MasterItemRepository`, `ReceivableRepository`, `ReceivableItemRespository` (typo), `ReceivablePaymentRepository`, `StockItemRepository`, `TitipTabungRepository`, `TransactionRepository`, `UserRepository`.
+`AssetOwnerRepository`, `AssetRepository`, `CategoryItemRepository`, `CustomerRepository`, `DebtRepository`, `MasterItemRepository`, `PaymentMethodRepository`, `PengirimanRepository`, `ReceivableRepository`, `ReceivableItemRespository` (typo), `ReceivablePaymentRepository`, `StockItemRepository`, `TitipTabungRepository`, `TransactionRepository`, `UserRepository`.
 
 ---
 
@@ -578,6 +624,26 @@ Summary groups by customer. Outstanding uses a `havingRaw` filter. **Note:** the
 - Runs inside `DB::beginTransaction()` / `commit()` / `rollBack()`.
 - Generates a random NIK for blank/zero values.
 - Writes rows directly via `CustomerRepository::create` (bypasses name/email/nik uniqueness checks).
+
+### 6.9 Atomic receivable payment on fulfillment/pickup
+
+`PengirimanService::catatPemenuhan` and `TitipTabungService::catatPengambilan` run inside their
+existing `DB::transaction`. When the request carries `payment`:
+
+1. The linked `transaction_id` must exist and resolve to an active receivable
+   (`remaining_amount > 0`, status not `PAID`); otherwise a 422 validation error is thrown.
+2. `ReceivableService::addPaymentForTransaction` validates the amount against the remaining
+   balance (overpayment → 422), resolves the payment method (code auto-filled from
+   `payment_method_id` when supplied), and records the payment with `payment_date` equal to
+   `tanggal_pemenuhan` / `tanggal_ambil`.
+3. Any failure rolls back the entire outer transaction, so the fulfillment/pickup row and the
+   `jumlah_terkirim`/`jumlah_diambil` update are cancelled together with the payment.
+4. The returned model reloads `transaction.receivables` (and its usual relations) so the
+   resource can expose the updated `receivable` summary.
+
+Repository list/detail/pending queries eager-load `transaction.receivables`;
+`ReceivableService::getOutstanding` eager-loads `source.pengiriman` and `source.titipTabung` so
+the dashboard can expose the cross-fulfillment indicator without N+1 queries.
 
 ---
 

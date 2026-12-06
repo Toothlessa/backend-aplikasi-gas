@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Transaction;
 use App\Repositories\ReceivableRepository;
 use Carbon\Carbon;
 use DB;
@@ -183,7 +184,16 @@ class ReceivableService
 
     public function getOutstanding(?int $customerId = null, ?string $status = null)
     {
-        return $this->receivableRepository->getOutstanding($customerId, $status);
+        $receivables = $this->receivableRepository->getOutstanding($customerId, $status);
+        $transactionSource = (new Transaction)->getMorphClass();
+
+        $receivables->each(function ($receivable) use ($transactionSource) {
+            if ($receivable->source_type === $transactionSource) {
+                $receivable->loadMissing(['source.pengiriman', 'source.titipTabung']);
+            }
+        });
+
+        return $receivables;
     }
 
     public function getSummary(): array
@@ -216,11 +226,12 @@ class ReceivableService
             # Create payment record
             $this->receivablePaymentService->createPayment([
                 'receivable_id'     => $receivable->id,
+                'payment_date'      => $data['payment_date'] ?? null,
                 'amount'            => $paymentAmount,
                 'payment_method'    => $paymentMethod['code'],
                 'payment_method_id' => $paymentMethod['id'],
                 'description'       => $data['description'] ?? ('Pembayaran ' . $receivable->invoice_number),
-                'created_by'        => $user->id,
+                'created_by'        => $user?->id,
             ]);
 
             # Update receivable paid_amount & status
@@ -230,7 +241,7 @@ class ReceivableService
             $this->receivableRepository->updateReceivableTransaction($receivable, [
                 'paid_amount' => $newPaidAmount,
                 'status'      => $newStatus,
-                'updated_by'  => $user->id,
+                'updated_by'  => $user?->id,
             ]);
 
             return $receivable->fresh([
@@ -239,6 +250,61 @@ class ReceivableService
                 'receivablePayment',
             ]);
         });
+    }
+
+    /**
+     * Catat pembayaran piutang dari transaksi (dipakai oleh pemenuhan pengiriman
+     * dan pengambilan titip tabung).
+     */
+    public function addPaymentForTransaction(int $transactionId, array $data, $user)
+    {
+        $receivable = $this->receivableRepository->getReceivableByTransactionId($transactionId);
+
+        if (! $receivable) {
+            throw new HttpResponseException(response()->json([
+                'message' => 'Transaksi ini tidak memiliki piutang aktif yang dapat dibayar.',
+                'errors' => [
+                    'payment' => ['Transaksi ini tidak memiliki piutang aktif yang dapat dibayar.'],
+                ],
+            ], 422));
+        }
+
+        if ($receivable->status === 'PAID' || $receivable->remaining_amount <= 0) {
+            throw new HttpResponseException(response()->json([
+                'message' => 'Piutang transaksi ini sudah lunas.',
+                'errors' => [
+                    'payment' => ['Piutang transaksi ini sudah lunas.'],
+                ],
+            ], 422));
+        }
+
+        if (empty($data['payment_method_id']) && empty($data['payment_method'])) {
+            throw new HttpResponseException(response()->json([
+                'message' => 'Metode pembayaran wajib diisi.',
+                'errors' => [
+                    'payment.payment_method' => ['Metode pembayaran wajib diisi.'],
+                ],
+            ], 422));
+        }
+
+        $paymentAmount = (int) $data['amount'];
+
+        if ($paymentAmount > (int) $receivable->remaining_amount) {
+            throw new HttpResponseException(response()->json([
+                'message' => 'Nominal pembayaran melebihi sisa piutang.',
+                'errors' => [
+                    'payment.amount' => ["Nominal pembayaran melebihi sisa piutang ({$receivable->remaining_amount})."],
+                ],
+            ], 422));
+        }
+
+        return $this->addPayment($receivable->id, [
+            'amount'            => $paymentAmount,
+            'payment_method'    => $data['payment_method'] ?? null,
+            'payment_method_id' => $data['payment_method_id'] ?? null,
+            'payment_date'      => $data['payment_date'] ?? null,
+            'description'       => $data['description'] ?? null,
+        ], $user);
     }
 
     public function getReceivableById($id)
