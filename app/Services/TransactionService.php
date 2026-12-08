@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\FulfillmentType;
 use App\Enums\StockMovementType;
 use App\Enums\TransactionType;
+use App\Models\User;
 use App\Repositories\TransactionRepository;
 use Carbon\Carbon;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -236,6 +237,15 @@ class TransactionService
                     ], 404));
                 }
 
+                if (strtoupper((string) ($transaction->status ?? '')) === 'VOID') {
+                    throw new HttpResponseException(response()->json([
+                        'message' => 'Transaksi berstatus VOID tidak dapat diubah.',
+                        'errors' => [
+                            'status' => ['Transaksi yang sudah di-void bersifat read-only.'],
+                        ],
+                    ], 422));
+                }
+
                 if (isset($data['fulfillment_type'])) {
                     $existingFulfillment = $transaction->fulfillment_type instanceof FulfillmentType
                         ? $transaction->fulfillment_type->value
@@ -374,6 +384,59 @@ class TransactionService
 
             throw $e;
         }
+    }
+
+    /**
+     * Void transaksi beserta turunannya secara atomik.
+     *
+     * Aturan bisnis:
+     * - stok gudang TIDAK diubah otomatis (disesuaikan manual via Stock Adjustment)
+     * - pengiriman / titip tabung yang masih aktif dibatalkan (status VOID, sisa = 0)
+     * - piutang di-VOID-kan dan remaining_amount = 0, histori pembayaran dipertahankan
+     */
+    public function voidTransaction(int $id, array $data = [], ?User $user = null)
+    {
+        return DB::transaction(function () use ($id, $data, $user) {
+            $transaction = $this->repository->findByIdForUpdate($id);
+
+            if (! $transaction) {
+                throw new HttpResponseException(response()->json([
+                    'error' => 'NOT_FOUND',
+                ], 404));
+            }
+
+            if (strtoupper((string) ($transaction->status ?? '')) === 'VOID') {
+                throw new HttpResponseException(response()->json([
+                    'message' => 'Transaksi ini sudah berstatus VOID.',
+                    'errors' => [
+                        'status' => ['Transaksi yang sudah di-void tidak dapat di-void lagi.'],
+                    ],
+                ], 422));
+            }
+
+            $this->repository->update($transaction, [
+                'status'      => 'VOID',
+                'voided_at'   => Carbon::now(),
+                'void_reason' => $data['reason'] ?? null,
+                'voided_by'   => (int) ($user?->id ?? auth()->id()),
+            ]);
+
+            $this->pengirimanService->voidForTransaction((int) $transaction->id);
+            $this->titipTabungService->voidForTransaction((int) $transaction->id);
+            $this->receivableService->voidForTransaction((int) $transaction->id);
+
+            return [
+                'transaction' => $transaction->fresh([
+                    'customer',
+                    'masterItem',
+                    'pengiriman',
+                    'titipTabung',
+                    'receivables.receivableItems',
+                    'receivables.receivablePayment',
+                ]),
+                'warnings' => [],
+            ];
+        });
     }
 
     /**

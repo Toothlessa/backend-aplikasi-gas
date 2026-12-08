@@ -28,6 +28,10 @@ class Transaction extends Model
         'quantity',
         'description',
         'fulfillment_type',
+        'status',
+        'voided_at',
+        'void_reason',
+        'voided_by',
         'amount',
         'total',
     ];
@@ -62,6 +66,8 @@ class Transaction extends Model
     {
         return [
             'fulfillment_type' => FulfillmentType::class,
+            'voided_at' => 'datetime',
+            'voided_by' => 'integer',
         ];
     }
 

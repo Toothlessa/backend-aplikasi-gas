@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\Receivable\ReceivablePaymentRequest;
+use App\Http\Requests\Receivable\ReceivableVoidRequest;
 use App\Http\Resources\Receivable\ReceivableCollection;
 use App\Http\Resources\Receivable\ReceivableResource;
 use App\Services\ReceivableService;
@@ -64,6 +65,17 @@ class ReceivableController extends Controller
     {
         $user = Auth::user();
         $receivable = $this->receivableService->addPayment($id, $request->validated(), $user);
+
+        return (new ReceivableResource($receivable))->response()->setStatusCode(200);
+    }
+
+    public function voidReceivable(int $id, ReceivableVoidRequest $request): JsonResponse
+    {
+        $receivable = $this->receivableService->voidReceivable(
+            $id,
+            $request->validated(),
+            $request->user()
+        );
 
         return (new ReceivableResource($receivable))->response()->setStatusCode(200);
     }

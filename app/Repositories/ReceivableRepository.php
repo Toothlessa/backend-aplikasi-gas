@@ -32,6 +32,13 @@ class ReceivableRepository
             ->find($receivableId);
     }
 
+    public function getReceivableByIdForUpdate(int $receivableId): ?Receivable
+    {
+        return Receivable::whereKey($receivableId)
+            ->lockForUpdate()
+            ->first();
+    }
+
     public function getReceivableByTransactionId(int $transactionId): ?Receivable
     {
         return Receivable::where('source_id', $transactionId)
@@ -41,7 +48,7 @@ class ReceivableRepository
 
     public function getAll(?string $status = null, ?int $customerId = null): Collection
     {
-        $query = Receivable::with(['customer', 'receivableItems.masterItem', 'receivablePayment'])
+        $query = Receivable::with(['customer', 'source', 'receivableItems.masterItem', 'receivablePayment'])
             ->orderByDesc('invoice_date');
 
         if ($status) {
@@ -69,6 +76,10 @@ class ReceivableRepository
 
         $query = Receivable::with(['customer', 'source', 'receivableItems.masterItem', 'receivablePayment'])
             ->where('remaining_amount', '>', 0)
+            ->whereNotIn('status', ['VOID', 'CANCELLED'])
+            ->whereDoesntHave('source', function ($query) {
+                $query->where('status', 'VOID');
+            })
             ->orderByDesc('invoice_date');
 
         if ($status && in_array($status, ['UNPAID', 'PARTIAL'], true)) {

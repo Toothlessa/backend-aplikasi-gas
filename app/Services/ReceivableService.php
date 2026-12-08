@@ -206,6 +206,13 @@ class ReceivableService
         return DB::transaction(function () use ($receivableId, $data, $user) {
             $receivable = $this->getReceivableById($receivableId);
 
+            if (strtoupper((string) $receivable->status) === 'VOID') {
+                throw new HttpResponseException(response()->json([
+                    'error' => 'RECEIVABLE_VOID',
+                    'message' => 'Piutang ini sudah berstatus VOID dan tidak dapat dibayar.',
+                ], 400));
+            }
+
             if ($receivable->status === 'PAID' || $receivable->remaining_amount <= 0) {
                 throw new HttpResponseException(response()->json([
                     'error' => 'RECEIVABLE_ALREADY_PAID',
@@ -269,6 +276,15 @@ class ReceivableService
             ], 422));
         }
 
+        if (strtoupper((string) $receivable->status) === 'VOID') {
+            throw new HttpResponseException(response()->json([
+                'message' => 'Piutang transaksi ini sudah berstatus VOID.',
+                'errors' => [
+                    'payment' => ['Piutang transaksi ini sudah berstatus VOID.'],
+                ],
+            ], 422));
+        }
+
         if ($receivable->status === 'PAID' || $receivable->remaining_amount <= 0) {
             throw new HttpResponseException(response()->json([
                 'message' => 'Piutang transaksi ini sudah lunas.',
@@ -305,6 +321,69 @@ class ReceivableService
             'payment_date'      => $data['payment_date'] ?? null,
             'description'       => $data['description'] ?? null,
         ], $user);
+    }
+
+    public function voidForTransaction(int $transactionId): void
+    {
+        $receivable = $this->receivableRepository->getReceivableByTransactionId($transactionId);
+
+        if (! $receivable || strtoupper((string) $receivable->status) === 'VOID') {
+            return;
+        }
+
+        $this->receivableRepository->updateReceivableTransaction($receivable, [
+            'status' => 'VOID',
+            'remaining_amount' => 0,
+        ]);
+    }
+
+    public function voidReceivable(int $receivableId, array $data = [], $user = null)
+    {
+        return DB::transaction(function () use ($receivableId, $data, $user) {
+            $receivable = $this->receivableRepository->getReceivableByIdForUpdate($receivableId);
+
+            if (! $receivable) {
+                throw new HttpResponseException(response()->json([
+                    'error' => 'RECEIVABLE_NOT_FOUND',
+                ], 404));
+            }
+
+            if (strtoupper((string) $receivable->status) === 'VOID') {
+                throw new HttpResponseException(response()->json([
+                    'message' => 'Piutang ini sudah berstatus VOID.',
+                    'errors' => [
+                        'status' => ['Piutang yang sudah di-void tidak dapat di-void lagi.'],
+                    ],
+                ], 422));
+            }
+
+            $transactionSource = (new Transaction)->getMorphClass();
+            $hasTransactionSource = $receivable->source_type === $transactionSource
+                && $receivable->source_id;
+
+            if ($hasTransactionSource) {
+                // Reuse alur void transaksi agar transaksi induk, pengiriman,
+                // titip tabung, dan piutang berubah dalam satu transaksi DB.
+                app(TransactionService::class)->voidTransaction(
+                    (int) $receivable->source_id,
+                    ['reason' => $data['reason'] ?? null],
+                    $user
+                );
+
+                return $this->getReceivableById($receivableId);
+            }
+
+            $receivable = $this->receivableRepository->updateReceivableTransaction($receivable, [
+                'status' => 'VOID',
+                'remaining_amount' => 0,
+            ]);
+
+            return $receivable->fresh([
+                'customer',
+                'receivableItems.masterItem',
+                'receivablePayment',
+            ]);
+        });
     }
 
     public function getReceivableById($id)

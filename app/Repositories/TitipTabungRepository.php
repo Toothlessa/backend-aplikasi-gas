@@ -120,6 +120,9 @@ class TitipTabungRepository
                 StatusTitipTabung::DITITIPKAN->value,
                 StatusTitipTabung::SEBAGIAN->value,
             ])
+            ->whereDoesntHave('transaction', function ($query) {
+                $query->where('status', 'VOID');
+            })
             ->whereColumn('jumlah_diambil', '<', 'jumlah')
             ->orderBy('tanggal_titip')
             ->orderBy('id')
@@ -130,11 +133,16 @@ class TitipTabungRepository
     {
         return DB::table('titip_tabung as tt')
             ->join('master_items as mi', 'mi.id', '=', 'tt.item_id')
+            ->leftJoin('transactions as trx', 'trx.id', '=', 'tt.transaction_id')
             ->whereNull('tt.deleted_at')
             ->whereIn('tt.status', [
                 StatusTitipTabung::DITITIPKAN->value,
                 StatusTitipTabung::SEBAGIAN->value,
             ])
+            ->where(function ($query) {
+                $query->whereNull('trx.id')
+                    ->orWhere('trx.status', '!=', 'VOID');
+            })
             ->select([
                 'tt.item_id',
                 'mi.item_name',

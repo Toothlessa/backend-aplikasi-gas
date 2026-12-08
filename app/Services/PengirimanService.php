@@ -257,6 +257,19 @@ class PengirimanService
         });
     }
 
+    public function voidForTransaction(int $transactionId): void
+    {
+        $pengiriman = $this->repository->findByTransactionIdForUpdate($transactionId);
+
+        if (! $pengiriman || $pengiriman->status === StatusPengiriman::VOID) {
+            return;
+        }
+
+        $this->repository->update($pengiriman, [
+            'status' => StatusPengiriman::VOID,
+        ]);
+    }
+
     protected function findLockedByIdOrFail(int $id): Pengiriman
     {
         $pengiriman = $this->repository->findByIdForUpdate($id);

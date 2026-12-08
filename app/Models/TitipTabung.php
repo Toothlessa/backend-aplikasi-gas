@@ -65,6 +65,10 @@ class TitipTabung extends Model
 
     public function getSisaAttribute(): int
     {
+        if ($this->status === StatusTitipTabung::VOID) {
+            return 0;
+        }
+
         return max(0, (int) $this->jumlah - (int) $this->jumlah_diambil);
     }
 

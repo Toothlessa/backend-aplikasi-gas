@@ -17,6 +17,8 @@ class ReceivableResource extends JsonResource
         return [
             'id'               => $this->id,
             'invoice_number'   => $this->invoice_number,
+            'trx_number' => $this->source_type === (new \App\Models\Transaction)->getMorphClass()
+                            ? $this->source?->trx_number: null,
             'invoice_date'     => $this->invoice_date,
             'due_date'         => $this->due_date,
             'status'           => $this->status,

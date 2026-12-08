@@ -110,6 +110,9 @@ class PengirimanRepository
                 StatusPengiriman::PENDING->value,
                 StatusPengiriman::SEBAGIAN->value,
             ])
+            ->whereDoesntHave('transaction', function ($query) {
+                $query->where('status', 'VOID');
+            })
             ->whereColumn('jumlah_terkirim', '<', 'jumlah')
             ->orderBy('tanggal_kirim')
             ->orderBy('id')

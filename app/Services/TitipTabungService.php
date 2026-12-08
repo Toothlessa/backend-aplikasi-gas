@@ -359,6 +359,19 @@ class TitipTabungService
         return $this->repository->getRingkasan();
     }
 
+    public function voidForTransaction(int $transactionId): void
+    {
+        $titipTabung = $this->repository->findByTransactionIdForUpdate($transactionId);
+
+        if (! $titipTabung || $titipTabung->status === StatusTitipTabung::VOID) {
+            return;
+        }
+
+        $this->repository->update($titipTabung, [
+            'status' => StatusTitipTabung::VOID,
+        ]);
+    }
+
     protected function findLockedByIdOrFail(int $id): TitipTabung
     {
         $titipTabung = $this->repository->findByIdForUpdate($id);

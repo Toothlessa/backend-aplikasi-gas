@@ -8,6 +8,7 @@ enum StatusPengiriman: string
     case SEBAGIAN = 'sebagian';
     case SELESAI = 'selesai';
     case DIBATALKAN = 'dibatalkan';
+    case VOID = 'VOID';
 
     public static function fromJumlah(int $jumlahTerkirim, int $jumlah): self
     {
@@ -39,6 +40,7 @@ enum StatusPengiriman: string
             self::SEBAGIAN => 'Dikirim Sebagian',
             self::SELESAI => 'Selesai',
             self::DIBATALKAN => 'Dibatalkan',
+            self::VOID => 'Void',
         };
     }
 }

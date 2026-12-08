@@ -92,6 +92,7 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
     Route::prefix('transactions')->controller(TransactionController::class)->group(function () {
         Route::post('/', 'autoCreateTransaction');
         Route::patch('{id}', 'autoUpdateTransaction')->whereNumber('id')->middleware('role:admin');
+        Route::post('{id}/void', 'voidTransaction')->whereNumber('id')->middleware('role:admin');
 
         Route::get('date/{date?}', 'getTransactionByDate')->defaults('date', Carbon::today());
         Route::get('outstanding', 'getOutstandingTransaction');
@@ -126,6 +127,7 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
         Route::get('customer/{customerId}', 'getByCustomerId')->whereNumber('customerId');
         Route::get('{id}', 'getById')->whereNumber('id');
         Route::post('{id}/payments', 'addPayment')->whereNumber('id');
+        Route::post('{id}/void', 'voidReceivable')->whereNumber('id')->middleware('role:admin');
     });
 
     /*

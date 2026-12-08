@@ -324,6 +324,7 @@ All endpoints are under **`/api`**. Unless noted, authentication is required via
 |---|---|---|---|
 | POST | `/api/transactions` | `TransactionController@autoCreateTransaction` | `TransactionService@autoCreateTransaction` |
 | PATCH | `/api/transactions/{id}` | `TransactionController@autoUpdateTransaction` | `TransactionService@autoUpdateTransaction` |
+| POST | `/api/transactions/{id}/void` | `TransactionController@voidTransaction` | `TransactionService@voidTransaction` |
 | GET | `/api/transactions/date/{date?}` | `TransactionController@getTransactionByDate` | `TransactionService@getTransactionByDate` |
 | GET | `/api/transactions/outstanding` | `TransactionController@getOutstandingTransaction` | `TransactionService@getOutsTransaction` |
 | GET | `/api/transactions/chart/daily-sale` | `TransactionController@getDailySale` | `TransactionService@getDailySale` |
@@ -353,6 +354,15 @@ All endpoints are under **`/api`**. Unless noted, authentication is required via
 | GET | `/api/receivables/customer/{customerId}` | `ReceivableController@getByCustomerId` | `ReceivableService@getByCustomerId` |
 | GET | `/api/receivables/{id}` | `ReceivableController@getById` | `ReceivableService@getReceivableById` |
 | POST | `/api/receivables/{id}/payments` | `ReceivableController@addPayment` | `ReceivableService@addPayment` |
+| POST | `/api/receivables/{id}/void` | `ReceivableController@voidReceivable` | `ReceivableService@voidReceivable` |
+
+Both void endpoints are admin-only. `POST /api/transactions/{id}/void` and
+`POST /api/receivables/{id}/void` run the same atomic flow: the parent transaction gets
+`status = VOID`, `voided_at = now()`, and `voided_by = <user id>`; related
+`pengiriman`/`titip_tabung` rows get `status = VOID` (their computed `sisa` becomes 0 while
+`jumlah`/`jumlah_terkirim`/`jumlah_diambil` are preserved); and the linked receivable gets
+`status = VOID` with `remaining_amount = 0` while payment history is preserved. Stock is not
+adjusted automatically. Pending kirim/titip and outstanding-payment queries exclude VOID records.
 
 Optional query params for `GET /api/receivables`: `status`, `customer_id`. Optional for `/outstanding`: `customer_id`.
 
@@ -688,7 +698,8 @@ Admin-only endpoints (everything else in the authenticated group is available to
 | Customers | `POST /api/customers/import-csv`, `PATCH /api/customers/{id}/inactive` |
 | Master items | create, update, deactivate |
 | Stock items | `POST /api/stockitems/{itemId}/adjustments`, legacy `PUT /api/stockitems/{id}` |
-| Transactions | `PATCH /api/transactions/{id}` |
+| Transactions | `PATCH /api/transactions/{id}`, `POST /api/transactions/{id}/void` |
+| Receivables | `POST /api/receivables/{id}/void` |
 | Debts | `PATCH /api/debts/{id}` |
 | Asset owners | create, update, deactivate |
 | Category items | create, update, delete, deactivate |
