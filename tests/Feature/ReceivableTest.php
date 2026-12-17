@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Customer;
 use App\Models\MasterItem;
 use App\Models\Receivable;
+use App\Models\User;
+use Illuminate\Support\Facades\Hash;
 use Database\Seeders\CategoryItemSeeder;
 use Database\Seeders\CustomerSeeder;
 use Database\Seeders\MasterItemSeeder;
@@ -35,6 +37,30 @@ class ReceivableTest extends TestCase
     private function authHeader(): array
     {
         return ['Authorization' => 'test'];
+    }
+
+    private function createOperator(string $token = 'operator-token'): User
+    {
+        return User::create([
+            'username'         => 'operator-' . $token,
+            'password'         => Hash::make('secret'),
+            'token'            => $token,
+            'email'            => $token . '@example.com',
+            'role'             => 'operator',
+            'expiresIn'        => 1,
+            'token_expires_at' => now()->addDay(),
+        ]);
+    }
+
+    private function manualPayload(array $overrides = []): array
+    {
+        return array_merge([
+            'customer_id'  => $this->customer->id,
+            'invoice_date' => now()->toDateString(),
+            'total_amount' => 100000,
+            'paid_amount'  => 0,
+            'notes'        => 'Saldo awal piutang manual',
+        ], $overrides);
     }
 
     private function createPartialTransaction(): Receivable
@@ -240,6 +266,132 @@ class ReceivableTest extends TestCase
             ->assertJson([
                 'error' => 'RECEIVABLE_ALREADY_PAID'
             ]);
+    }
+
+    public function testCreateManualReceivableAsAdmin()
+    {
+        $response = $this->post('/api/receivables', $this->manualPayload(), $this->authHeader())
+            ->assertStatus(201)
+            ->assertJson([
+                'data' => [
+                    'status'           => 'UNPAID',
+                    'total_amount'     => 100000,
+                    'paid_amount'      => 0,
+                    'remaining_amount' => 100000,
+                    'source_type'      => 'receivable',
+                ],
+            ]);
+
+        $id = $response->json('data.id');
+        $receivable = Receivable::find($id);
+
+        $this->assertNotNull($receivable);
+        $this->assertSame('receivable', $receivable->source_type);
+        $this->assertSame($id, $receivable->source_id);
+        $this->assertSame('Saldo awal piutang manual', $receivable->description);
+        $this->assertNotNull($receivable->due_date);
+        $this->assertSame(
+            \Carbon\Carbon::parse($receivable->invoice_date)->addDays(30)->toDateString(),
+            \Carbon\Carbon::parse($receivable->due_date)->toDateString()
+        );
+    }
+
+    public function testCreateManualReceivableWithInitialPaymentCreatesPaymentRecord()
+    {
+        $response = $this->post('/api/receivables', $this->manualPayload([
+            'total_amount' => 100000,
+            'paid_amount'  => 40000,
+        ]), $this->authHeader())
+            ->assertStatus(201)
+            ->assertJson([
+                'data' => [
+                    'status'           => 'PARTIAL',
+                    'total_amount'     => 100000,
+                    'paid_amount'      => 40000,
+                    'remaining_amount' => 60000,
+                ],
+            ]);
+
+        $id = $response->json('data.id');
+
+        $this->assertDatabaseHas('receivable_payments', [
+            'receivable_id'  => $id,
+            'amount'         => 40000,
+            'payment_method' => 'CASH',
+        ]);
+    }
+
+    public function testCreateManualReceivableWithItemsDoesNotTouchStock()
+    {
+        $stockBefore = (int) \App\Models\StockItem::query()->sum('stock');
+
+        $this->post('/api/receivables', $this->manualPayload([
+            'items' => [
+                [
+                    'item_id' => $this->masterItem->id,
+                    'qty'     => 2,
+                    'price'   => 25000,
+                ],
+            ],
+        ]), $this->authHeader())->assertStatus(201);
+
+        $this->assertDatabaseHas('receivable_items', [
+            'item_id' => $this->masterItem->id,
+            'qty'     => 2,
+            'price'   => 25000,
+            'subtotal' => 50000,
+        ]);
+
+        $this->assertSame($stockBefore, (int) \App\Models\StockItem::query()->sum('stock'));
+    }
+
+    public function testCreateManualReceivableRejectsNonAdmin()
+    {
+        $operator = $this->createOperator('manual-operator');
+
+        $this->post('/api/receivables', $this->manualPayload(), [
+            'Authorization' => $operator->token,
+        ])->assertStatus(403);
+    }
+
+    public function testCreateManualReceivableRejectsPaidAmountAboveTotal()
+    {
+        $this->post('/api/receivables', $this->manualPayload([
+            'total_amount' => 100000,
+            'paid_amount'  => 150000,
+        ]), $this->authHeader())->assertStatus(422);
+    }
+
+    public function testCreateManualReceivableRequiresNotes()
+    {
+        $payload = $this->manualPayload();
+        unset($payload['notes']);
+
+        $this->post('/api/receivables', $payload, $this->authHeader())
+            ->assertStatus(422);
+    }
+
+    public function testVoidManualReceivableOnlyVoidsReceivable()
+    {
+        $response = $this->post('/api/receivables', $this->manualPayload(), $this->authHeader())
+            ->assertStatus(201);
+        $id = $response->json('data.id');
+
+        $this->post('/api/receivables/' . $id . '/void', ['reason' => 'Koreksi'], $this->authHeader())
+            ->assertStatus(200)
+            ->assertJson([
+                'data' => [
+                    'id'     => $id,
+                    'status' => 'VOID',
+                ],
+            ]);
+
+        $receivable = Receivable::find($id);
+        $this->assertSame('VOID', $receivable->status);
+        $this->assertSame(0, (int) $receivable->remaining_amount);
+        $this->assertSame('receivable', $receivable->source_type);
+        $this->assertSame($id, $receivable->source_id);
+        $this->assertDatabaseCount('transactions', 0);
     }
 }
 

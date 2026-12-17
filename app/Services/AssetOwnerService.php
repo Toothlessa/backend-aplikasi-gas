@@ -68,6 +68,17 @@ class AssetOwnerService
         return $assetOWner;
     }
 
+    public function getActiveOwner() {
+        $assetOWner = $this->repository->getActiveOwner();
+
+        if(!$assetOWner) {
+            throw new HttpResponseException(response()->json([
+                'errors'=> 'NO_ACTIVE_OWNER_FOUND',
+                ])->setStatusCode(404));
+        }
+        return $assetOWner;
+    }
+    
     public function inactiveOwner($id, $user)
     {
         $assetOwner = $this->findById($id);

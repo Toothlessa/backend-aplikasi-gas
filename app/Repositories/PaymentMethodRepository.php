@@ -21,6 +21,14 @@ class PaymentMethodRepository
         return PaymentMethod::find($id);
     }
 
+    public function findActiveByCode(string $code): ?PaymentMethod
+    {
+        return PaymentMethod::query()
+            ->where('code', strtoupper(trim($code)))
+            ->where('is_active', true)
+            ->first();
+    }
+
     public function codeExists(string $code, ?int $ignoreId = null): bool
     {
         return PaymentMethod::query()

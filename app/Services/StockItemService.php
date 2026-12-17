@@ -6,6 +6,7 @@ use App\Enums\StockMovementType;
 use App\Models\StockItem;
 use App\Repositories\StockItemRepository;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Support\Facades\DB;
 
 class StockItemService
 {
@@ -86,17 +87,37 @@ class StockItemService
 
     public function createAdjustment(int $itemId, int $quantity, string $reason): StockItem
     {
-        $masterItem = $this->masterItemService->findById($itemId);
+        return DB::transaction(function () use ($itemId, $quantity, $reason) {
+            $masterItem = $this->masterItemService->findById($itemId);
 
-        return $this->autoStockFromTransaction(
-            (int) $masterItem->id,
-            $quantity,
-            (int) $masterItem->selling_price,
-            (int) $masterItem->cost_of_goods_sold,
-            StockMovementType::ADJUSTMENT,
-            null,
-            $reason,
-        );
+            $currentStock = $this->repository->lockStockForItemAndGetCurrentStock((int) $masterItem->id);
+            $stockAfter = $currentStock + $quantity;
+
+            if ($stockAfter < 0) {
+                $message = sprintf(
+                    'Stok tidak mencukupi untuk pengurangan sejumlah %d. Sisa stok saat ini: %d',
+                    abs($quantity),
+                    $currentStock,
+                );
+
+                throw new HttpResponseException(response()->json([
+                    'message' => $message,
+                    'errors'  => [
+                        'quantity' => [$message],
+                    ],
+                ], 422));
+            }
+
+            return $this->autoStockFromTransaction(
+                (int) $masterItem->id,
+                $quantity,
+                (int) $masterItem->selling_price,
+                (int) $masterItem->cost_of_goods_sold,
+                StockMovementType::ADJUSTMENT,
+                null,
+                $reason,
+            );
+        });
     }
 
     public function updateStock($id, $data)
@@ -213,7 +234,17 @@ class StockItemService
             ])->setStatusCode(404));
         }
 
-        return $stockItem;
+        $runningStock = 0;
+
+        $withBalance = $stockItem->reverse()->values()->map(function ($row) use (&$runningStock) {
+            $row->stock_before = $runningStock;
+            $runningStock += (int) $row->stock;
+            $row->stock_after = $runningStock;
+
+            return $row;
+        });
+
+        return $withBalance->reverse()->values();
     }
 
     public function getDisplayStock(): array {

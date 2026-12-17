@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\Receivable\ReceivablePaymentRequest;
 use App\Http\Requests\Receivable\ReceivableVoidRequest;
+use App\Http\Requests\Receivable\StoreManualReceivableRequest;
 use App\Http\Resources\Receivable\ReceivableCollection;
 use App\Http\Resources\Receivable\ReceivableResource;
 use App\Services\ReceivableService;
@@ -59,6 +60,16 @@ class ReceivableController extends Controller
         return response()->json([
             'data' => $summary
         ], 200);
+    }
+
+    public function storeManual(StoreManualReceivableRequest $request): JsonResponse
+    {
+        $receivable = $this->receivableService->createManualReceivable(
+            $request->validated(),
+            Auth::user()
+        );
+
+        return (new ReceivableResource($receivable))->response()->setStatusCode(201);
     }
 
     public function addPayment(int $id, ReceivablePaymentRequest $request): JsonResponse

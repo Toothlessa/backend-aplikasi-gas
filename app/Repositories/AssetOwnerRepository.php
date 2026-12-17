@@ -28,6 +28,10 @@ class AssetOwnerRepository
         return AssetOwner::all();
     }
 
+    public function getActiveOwner(){
+        return AssetOwner::where("active_flag", 'Y')->get();
+    }
+
     public function validateOwnerAssetNameExists($assetOwnerName)
     {
         return AssetOwner::where('name', $assetOwnerName)->exists();

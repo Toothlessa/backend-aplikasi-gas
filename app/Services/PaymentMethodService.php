@@ -93,6 +93,32 @@ class PaymentMethodService
         return $paymentMethod;
     }
 
+    public function resolveInitialPaymentMethod(?int $paymentMethodId = null): PaymentMethod
+    {
+        if ($paymentMethodId) {
+            return $this->findActiveByIdOrFail($paymentMethodId);
+        }
+
+        $cash = $this->repository->findActiveByCode('CASH');
+
+        if ($cash) {
+            return $cash;
+        }
+
+        $active = $this->repository->getAll(true);
+
+        if ($active->isEmpty()) {
+            throw new HttpResponseException(response()->json([
+                'message' => 'Metode pembayaran aktif tidak tersedia.',
+                'errors' => [
+                    'payment_method_id' => ['Metode pembayaran aktif tidak tersedia.'],
+                ],
+            ], 422));
+        }
+
+        return $active->first();
+    }
+
     private function normalizeCode(string $code): string
     {
         return strtoupper(trim($code));

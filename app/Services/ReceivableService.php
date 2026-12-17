@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Receivable;
 use App\Models\Transaction;
 use App\Repositories\ReceivableRepository;
 use Carbon\Carbon;
@@ -16,9 +17,9 @@ class ReceivableService
     protected $paymentMethodService;
 
     public function __construct(ReceivableRepository $receivableRepository, 
-    ReceivableItemService $receivableItemService,
-    ReceivablePaymentService $receivablePaymentService,
-    PaymentMethodService $paymentMethodService)
+                                ReceivableItemService $receivableItemService,
+                                ReceivablePaymentService $receivablePaymentService,
+                                PaymentMethodService $paymentMethodService)
     {
         $this->receivableRepository = $receivableRepository;
         $this->receivableItemService = $receivableItemService;
@@ -26,7 +27,7 @@ class ReceivableService
         $this->paymentMethodService = $paymentMethodService;
     }
 
-    public function createReceivableTransaction($data)
+    /*public function createReceivableTransaction($data)
     {
         return DB::transaction(function () use ($data){
 
@@ -34,6 +35,79 @@ class ReceivableService
             return $this->receivableRepository->createReceivableTransaction($data);
         });
         
+    }*/
+
+    public function createManualReceivable(array $data, $user = null)
+    {
+        return DB::transaction(function () use ($data, $user) {
+            # Generate Invoice Number
+            $invoiceNumber = $this->generateInvoiceNumber();
+
+            # Resolve dates
+            $invoiceDate = Carbon::parse($data['invoice_date']);
+            $dueDate = ! empty($data['due_date'])
+                ? Carbon::parse($data['due_date'])
+                : $invoiceDate->copy()->addDays(30);
+
+            # Calculate amounts and status
+            $totalAmount = (int) $data['total_amount'];
+            $paymentResult = $this->resolvePaymentStatus(
+                $totalAmount,
+                $data['paid_amount'] ?? 0
+            );
+
+            # Create receivable with temporary source_id (self referencing polymorphic)
+            $receivable = $this->receivableRepository->createReceivableTransaction([
+                'customer_id'    => $data['customer_id'],
+                'invoice_number' => $invoiceNumber,
+                'invoice_date'   => $invoiceDate,
+                'due_date'       => $dueDate,
+                'status'         => $paymentResult['status'],
+                'description'    => $data['notes'],
+                'total_amount'   => $totalAmount,
+                'paid_amount'    => $paymentResult['paid_amount'],
+                'source_type'    => (new Receivable)->getMorphClass(),
+                'source_id'      => 0,
+            ]);
+
+            # Point source_id to the receivable itself
+            $this->receivableRepository->updateReceivableTransaction($receivable, [
+                'source_id' => $receivable->id,
+            ]);
+
+            # Optional item details (does not affect stock)
+            foreach ($data['items'] ?? [] as $item) {
+                $this->receivableItemService->createReceivableItem([
+                    'receivable_id' => $receivable->id,
+                    'item_id'       => $item['item_id'],
+                    'qty'           => $item['qty'],
+                    'price'         => $item['price'],
+                ]);
+            }
+
+            # Record initial payment so history stays consistent with paid_amount
+            if ($paymentResult['paid_amount'] > 0) {
+                $paymentMethod = $this->paymentMethodService->resolveInitialPaymentMethod(
+                    ! empty($data['payment_method_id']) ? (int) $data['payment_method_id'] : null
+                );
+
+                $this->receivablePaymentService->createPayment([
+                    'receivable_id'     => $receivable->id,
+                    'payment_date'      => $invoiceDate,
+                    'amount'            => $paymentResult['paid_amount'],
+                    'payment_method'    => $paymentMethod->code,
+                    'payment_method_id' => $paymentMethod->id,
+                    'description'       => 'Pembayaran awal piutang manual ' . $invoiceNumber,
+                    'created_by'        => $user?->id,
+                ]);
+            }
+
+            return $receivable->fresh([
+                'customer',
+                'receivableItems.masterItem',
+                'receivablePayment',
+            ]);
+        });
     }
 
     public function autoCreateReceivableFromTransaction($transaction, $data) {

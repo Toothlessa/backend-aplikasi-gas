@@ -56,6 +56,12 @@ class AssetOwnerController extends Controller
         return (new AssetOwnerCollection($assetOwner))->response()->setStatusCode(200);
     }
 
+    public function getActiveOwner() {
+        $assetOwner = $this->service->getActiveOwner();
+
+        return (new AssetOwnerCollection($assetOwner))->response()->setStatusCode(200);
+    }
+
     public function inactiveOwner($id) 
     {
         $user = Auth::user();

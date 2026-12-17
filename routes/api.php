@@ -122,6 +122,7 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
     */
     Route::prefix('receivables')->controller(ReceivableController::class)->group(function () {
         Route::get('/', 'getAll');
+        Route::post('/', 'storeManual')->middleware('role:admin');
         Route::get('summary', 'getSummary');
         Route::get('outstanding', 'getOutstanding');
         Route::get('customer/{customerId}', 'getByCustomerId')->whereNumber('customerId');
@@ -138,6 +139,7 @@ Route::middleware(ApiAuthMiddleware::class)->group(function () {
     Route::prefix('assetowners')->controller(AssetOwnerController::class)->group(function () {
         Route::post('/', 'create')->middleware('role:admin');
         Route::get('/all', 'getAll');
+        Route::get('/active', 'getActiveOwner');
         Route::get('{id}', 'find')->whereNumber('id');
         Route::patch('{id}', 'update')->whereNumber('id')->middleware('role:admin');
         Route::patch('{id}/inactive', 'inactiveOwner')->whereNumber('id')->middleware('role:admin');

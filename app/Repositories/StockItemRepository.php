@@ -40,6 +40,17 @@ class StockItemRepository
                             ->first(); // ← otomatis null jika tidak ada
     }
 
+    public function lockStockForItemAndGetCurrentStock(int $itemId): int
+    {
+        DB::table('master_items')->where('id', $itemId)->lockForUpdate()->first();
+
+        return (int) StockItem::query()
+            ->where('item_id', $itemId)
+            ->lockForUpdate()
+            ->get()
+            ->sum('stock');
+    }
+
     public function getCurrentStock() {
 
         return DB::table('stock_items as si')
@@ -70,6 +81,7 @@ class StockItemRepository
         return DB::table('stock_items')
             ->join('master_items', 'stock_items.item_id', '=', 'master_items.id')
             ->join('category_items', 'master_items.category_id', '=', 'category_items.id')
+            ->leftJoin('users', 'stock_items.created_by', '=', 'users.id')
             ->select([
                 'stock_items.id',
                 'stock_items.item_id',
@@ -77,12 +89,15 @@ class StockItemRepository
                 'master_items.item_code',
                 'category_items.name as category',
                 'stock_items.stock',
+                'stock_items.movement_type',
+                'stock_items.reason',
+                'stock_items.transaction_id',
+                'stock_items.created_by',
+                'users.username as created_by_name',
                 'stock_items.created_at',
             ])
-            ->where('stock_items.prev_stock_id', 0)
             ->where('stock_items.item_id', $itemId)
-            ->orderByDesc('stock_items.created_at')
-            ->limit(3)
+            ->orderByDesc('stock_items.id')
             ->get();
     }
 

@@ -43,6 +43,7 @@ class AppServiceProvider extends ServiceProvider
 
         \Illuminate\Database\Eloquent\Relations\Relation::morphMap([
             'transaction' => \App\Models\Transaction::class,
+            'receivable' => \App\Models\Receivable::class,
         ]);
     }
 }

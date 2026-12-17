@@ -226,8 +226,9 @@ class StockItemTest extends TestCase
     }
 
     public function testAdjustmentSuccessWritesAdjustmentMovement() {
-        $this->seed([UserSeeder::class, CategoryItemSeeder::class, MasterItemSeeder::class]);
+        $this->testCreateNewStockSuccess();
         $masterItem = MasterItem::query()->first();
+        $openingStock = StockItem::query()->latest('id')->first();
 
         $this->postJson('/api/stockitems/' . $masterItem->id . '/adjustments', [
             'quantity' => -7,
@@ -247,6 +248,49 @@ class StockItemTest extends TestCase
         $this->assertSame('Koreksi stok rusak', $stock->reason);
         $this->assertNull($stock->transaction_id);
         $this->assertSame(-7, (int) $stock->stock);
+        $this->assertSame($openingStock->id, (int) $stock->prev_stock_id);
+    }
+
+    public function testAdjustmentCannotMakeStockNegative() {
+        $this->testCreateNewStockSuccess();
+        $masterItem = MasterItem::query()->first();
+        $stockCountBefore = StockItem::query()->count();
+
+        $this->postJson('/api/stockitems/' . $masterItem->id . '/adjustments', [
+            'quantity' => -301,
+            'reason'   => 'Koreksi stok rusak',
+        ], [
+            'Authorization' => 'test'
+        ])->assertStatus(422)
+        ->assertJson([
+            'errors' => [
+                'quantity' => [
+                    'Stok tidak mencukupi untuk pengurangan sejumlah 301. Sisa stok saat ini: 300',
+                ],
+            ],
+        ]);
+
+        $this->assertSame($stockCountBefore, StockItem::query()->count());
+        $this->assertSame(300, (int) StockItem::query()->where('item_id', $masterItem->id)->sum('stock'));
+    }
+
+    public function testAdjustmentCanReduceStockToZero() {
+        $this->testCreateNewStockSuccess();
+        $masterItem = MasterItem::query()->first();
+
+        $this->postJson('/api/stockitems/' . $masterItem->id . '/adjustments', [
+            'quantity' => -300,
+            'reason'   => 'Stok opname kosong',
+        ], [
+            'Authorization' => 'test'
+        ])->assertStatus(201)
+        ->assertJson([
+            'data' => [
+                'stock' => -300,
+            ],
+        ]);
+
+        $this->assertSame(0, (int) StockItem::query()->where('item_id', $masterItem->id)->sum('stock'));
     }
 
     public function testAdjustmentValidationAndMissingItem() {
@@ -270,6 +314,14 @@ class StockItemTest extends TestCase
 
         $this->postJson('/api/stockitems/' . $masterItem->id . '/adjustments', [
             'quantity' => 1,
+            'reason'   => 'ab',
+        ], [
+            'Authorization' => 'test'
+        ])->assertStatus(400)
+        ->assertJsonStructure(['errors' => ['reason']]);
+
+        $this->postJson('/api/stockitems/' . $masterItem->id . '/adjustments', [
+            'quantity' => 1,
             'reason'   => str_repeat('a', 101),
         ], [
             'Authorization' => 'test'
@@ -283,6 +335,52 @@ class StockItemTest extends TestCase
             'Authorization' => 'test'
         ])->assertStatus(404)
         ->assertJson(['error' => 'MASTER_ITEM_NOT_FOUND']);
+    }
+
+    public function testGetDetailStockReturnsFullMovementHistory() {
+        $this->testCreateNewStockSuccess();
+        $masterItem = MasterItem::query()->first();
+
+        $this->postJson('/api/stockitems/' . $masterItem->id . '/adjustments', [
+            'quantity' => -7,
+            'reason'   => 'Koreksi stok rusak',
+        ], [
+            'Authorization' => 'test'
+        ])->assertStatus(201);
+
+        $this->postJson('/api/stockitems/' . $masterItem->id . '/adjustments', [
+            'quantity' => 5,
+            'reason'   => 'Tambah hasil opname',
+        ], [
+            'Authorization' => 'test'
+        ])->assertStatus(201);
+
+        $this->postJson('/api/stockitems/' . $masterItem->id . '/adjustments', [
+            'quantity' => 2,
+            'reason'   => 'Koreksi selisih',
+        ], [
+            'Authorization' => 'test'
+        ])->assertStatus(201);
+
+        $this->getJson('/api/stockitems/detail/' . $masterItem->id, [
+            'Authorization' => 'test'
+        ])->assertStatus(200)
+        ->assertJsonCount(4, 'data')
+        ->assertJsonPath('data.0.stock', 2)
+        ->assertJsonPath('data.0.stock_before', 298)
+        ->assertJsonPath('data.0.stock_after', 300)
+        ->assertJsonPath('data.0.movement_type', 'ADJUSTMENT')
+        ->assertJsonPath('data.0.reason', 'Koreksi selisih')
+        ->assertJsonPath('data.0.created_by_name', 'test0')
+        ->assertJsonPath('data.1.stock', 5)
+        ->assertJsonPath('data.1.stock_before', 293)
+        ->assertJsonPath('data.1.stock_after', 298)
+        ->assertJsonPath('data.2.stock', -7)
+        ->assertJsonPath('data.2.stock_before', 300)
+        ->assertJsonPath('data.2.stock_after', 293)
+        ->assertJsonPath('data.3.stock', 300)
+        ->assertJsonPath('data.3.stock_before', 0)
+        ->assertJsonPath('data.3.stock_after', 300);
     }
 
 }

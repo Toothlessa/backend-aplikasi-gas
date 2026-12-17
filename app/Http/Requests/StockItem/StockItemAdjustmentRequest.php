@@ -17,7 +17,7 @@ class StockItemAdjustmentRequest extends FormRequest
     {
         return [
             'quantity' => ['required', 'integer', 'not_in:0'],
-            'reason'   => ['required', 'string', 'max:100'],
+            'reason'   => ['required', 'string', 'min:3', 'max:100'],
         ];
     }
 

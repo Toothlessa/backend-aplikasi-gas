@@ -121,7 +121,15 @@ class SecurityAuthTest extends TestCase
             $this->postJson('/api/users/login', $payload)->assertStatus(401);
         }
 
-        $this->postJson('/api/users/login', $payload)->assertStatus(429);
+        $response = $this->postJson('/api/users/login', $payload)
+            ->assertStatus(429)
+            ->assertHeader('Retry-After')
+            ->assertHeader('X-RateLimit-Limit')
+            ->assertJsonStructure(['message', 'retry_after']);
+
+        $this->assertIsInt($response->json('retry_after'));
+        $this->assertGreaterThan(0, $response->json('retry_after'));
+        $this->assertStringContainsString('Terlalu banyak permintaan', $response->json('message'));
     }
 
     public function testApiRateLimitReturns429(): void
@@ -133,8 +141,15 @@ class SecurityAuthTest extends TestCase
                 ->assertOk();
         }
 
-        $this->getJson('/api/users/current', ['Authorization' => 'test'])
-            ->assertStatus(429);
+        $response = $this->getJson('/api/users/current', ['Authorization' => 'test'])
+            ->assertStatus(429)
+            ->assertHeader('Retry-After')
+            ->assertHeader('X-RateLimit-Limit')
+            ->assertJsonStructure(['message', 'retry_after']);
+
+        $this->assertIsInt($response->json('retry_after'));
+        $this->assertGreaterThan(0, $response->json('retry_after'));
+        $this->assertStringContainsString('Terlalu banyak permintaan', $response->json('message'));
     }
 
     public function testUserCannotPromoteThemselvesThroughProfileUpdate(): void
