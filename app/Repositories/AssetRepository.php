@@ -68,7 +68,7 @@ class AssetRepository
     {
         return (int) DB::table('assets as ass')
             ->join('master_items as mi', 'mi.id', '=', 'ass.item_id')
-            ->where('mi.item_name', 'GAS LPG 3KG KOSONG')
+            ->where('mi.gas_role', 'EMPTY')
             ->sum('ass.quantity');
     }
 }

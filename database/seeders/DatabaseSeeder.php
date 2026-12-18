@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use Database\Seeders\PaymentMethodSeeder;
 use Illuminate\Database\Seeder;
 use Database\Seeders\Master\UserFixedSeeder;
 use Database\Seeders\Master\CustomerFixedSeeder;
@@ -20,6 +21,7 @@ class DatabaseSeeder extends Seeder
     {
         $this->call([
             UserFixedSeeder::class,
+            PaymentMethodSeeder::class,
             CustomerFixedSeeder::class,
             CategoryItemFixedSeeder::class,
             AssetOwnerFixedSeeder::class,

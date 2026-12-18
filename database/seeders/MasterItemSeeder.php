@@ -18,6 +18,7 @@ class MasterItemSeeder extends Seeder
         MasterItem::create([
             'item_name' => 'GAS LPG 3KG ISI',
             'item_type' => 'ITEM',
+            'gas_role' => 'FILLED',
             'item_code' => 'BP001',
             'category_id' => $category->id,
             'cost_of_goods_sold' => 5000,
@@ -27,6 +28,7 @@ class MasterItemSeeder extends Seeder
         MasterItem::create([
             'item_name' => 'GAS LPG 3KG KOSONG',
             'item_type' => 'ASSET',
+            'gas_role' => 'EMPTY',
             'item_code' => 'BP002',
             'category_id' => $category->id,
             'cost_of_goods_sold' => 5000,

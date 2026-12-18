@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\Transaction\TransactionCreateRequest;
 use App\Http\Requests\Transaction\TransactionUpdateRequest;
+use App\Http\Requests\Transaction\TransactionVoidRequest;
 use App\Http\Resources\Transaction\TransactionCollection;
 use App\Http\Resources\Transaction\TransactionDailyCollection;
 use App\Http\Resources\Transaction\TransactionOutstandingCollection;
@@ -24,20 +25,40 @@ class TransactionController extends Controller
     public function autoCreateTransaction(TransactionCreateRequest $request)
     {
         # Validate and Call Service
-        $transaction = $this->transactionService->autoCreateTransaction($request->validated());
+        $result = $this->transactionService->autoCreateTransaction($request->validated());
         #return response
-        return (new TransactionResource($transaction))->response()->setStatusCode(201);
+        return (new TransactionResource($result['transaction']))
+            ->additional(['warnings' => $result['warnings']])
+            ->response()
+            ->setStatusCode(201);
     }
 
     public function autoUpdateTransaction(int $id, TransactionUpdateRequest $request) {
-        $transaction = $this->transactionService->autoUpdateTransaction(
+        $result = $this->transactionService->autoUpdateTransaction(
             $id,
             $request->validated()
         );
 
-        return (new TransactionResource($transaction))->response()->setStatusCode(200);
+        return (new TransactionResource($result['transaction']))
+            ->additional(['warnings' => $result['warnings']])
+            ->response()
+            ->setStatusCode(200);
     }
 
+
+    public function voidTransaction(int $id, TransactionVoidRequest $request)
+    {
+        $result = $this->transactionService->voidTransaction(
+            $id,
+            $request->validated(),
+            $request->user()
+        );
+
+        return (new TransactionResource($result['transaction']))
+            ->additional(['warnings' => $result['warnings']])
+            ->response()
+            ->setStatusCode(200);
+    }
 
     public function getTransactionByDate($date)
     {

@@ -24,6 +24,7 @@ class MasterItem extends Model
         'item_name',
         'item_code',
         'item_type',
+        'gas_role',
         'category_id',
         'cost_of_goods_sold',
         'selling_price',

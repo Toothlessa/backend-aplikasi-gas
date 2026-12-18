@@ -16,6 +16,8 @@ class UserTest extends TestCase
             'password'      => 'rahasia',
             'email'         => 'Eko@pzn.com',
             'phone'         => '12312321',
+        ], [
+            'Authorization' => 'tes'
         ])->assertStatus(201)
         ->assertJson([
             "data" => [
@@ -27,7 +29,7 @@ class UserTest extends TestCase
 
             $user = User::where('username', 'khannedy')->first();
             self::assertNotNull($user->token);
-            self::assertEquals($user->expiresIn, 100000);
+            self::assertEquals($user->expiresIn, 1);
     }
 
     public function testRegisterNoPhone() {
@@ -39,7 +41,7 @@ class UserTest extends TestCase
 
         $this->postJson('/api/users',
                         $payload,
-                        )
+                        ['Authorization' => 'tes'])
             ->assertStatus(201)
             ->assertJson([
                 "data" => [
@@ -50,7 +52,7 @@ class UserTest extends TestCase
 
             $user = User::where('username', 'Andi')->first();
             self::assertNotNull($user->token);
-            self::assertEquals($user->expiresIn, 100000);
+            self::assertEquals($user->expiresIn, 1);
 
 
     }
@@ -60,6 +62,8 @@ class UserTest extends TestCase
         $this->post('/api/users', [
             'username' => '',
             'password' => '',
+        ], [
+            'Authorization' => 'tes'
         ])->assertStatus(400)
         ->assertJson([
             "errors" => [
@@ -77,6 +81,8 @@ class UserTest extends TestCase
             'username'      => 'khannedy',
             'password'      => 'rahasia',
             'fullname'      => 'Eko Kurniawan Khannedy'
+        ], [
+            'Authorization' => 'tes'
         ])->assertStatus(400)
         ->assertJson([
             "error" => 'USERNAME_EXISTS'
@@ -91,6 +97,8 @@ class UserTest extends TestCase
             'password'  => 'rahasia',
             'fullname'  => 'Junaedi',
             'email'     => 'Eko@pzn.com',
+        ], [
+            'Authorization' => 'tes'
         ])->assertStatus(400)
         ->assertJson([
             "error" => 'EMAIL_EXISTS'
@@ -104,6 +112,8 @@ class UserTest extends TestCase
             'password'  => 'rahasia',
             'fullname'  => 'Muhammad Renan Ainur Rofiq',
             'email'     => 'Ekopzn',
+        ], [
+            'Authorization' => 'tes'
         ])->assertStatus(400)
         ->assertJson([
             "errors" => [
@@ -130,7 +140,7 @@ class UserTest extends TestCase
 
             $user = User::where('username', operator: 'test0')->first();
             self::assertNotNull($user->token);
-            self::assertEquals($user->expiresIn, 10000);
+            self::assertEquals($user->expiresIn, 1);
     }
 
     public function testLoginFailed()
@@ -264,7 +274,7 @@ class UserTest extends TestCase
             'username'      => 'test1',
             'email'         => 'test1@hotmail.com',
             'token'         => 'test',
-            'expiresIn'     => NULL,
+            'expiresIn'     => 1,
             ]
         ]);
 

@@ -46,12 +46,12 @@ class MasterItemRepository
     }
 
     public function getMItemGas() {
-        return MasterItem::whereIn('item_name', ['GAS LPG 3KG ISI', 'GAS LPG 3KG KOSONG'])->get();
+        return MasterItem::whereIn('gas_role', ['FILLED', 'EMPTY'])->get();
     }
 
     public function getMItemGasIsi()
     {
-        return MasterItem::where('item_name', 'GAS LPG 3KG ISI')->get();
+        return MasterItem::where('gas_role', 'FILLED')->get();
     }
 
     public function getLastSequenceByCategoryId($categoryId)

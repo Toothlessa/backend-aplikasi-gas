@@ -26,20 +26,36 @@ class TransactionRepository
         return Transaction::find($id);
     }
 
+    public function findByIdForUpdate(int $id): ?Transaction
+    {
+        return Transaction::query()->whereKey($id)->lockForUpdate()->first();
+    }
+
     public function getTransactionByDate($date)
     {
 
-    return Transaction::with(['customer', 'stockItem'])
+    return Transaction::with([
+            'customer',
+            'masterItem',
+            'stockItem',
+            'receivables.receivableItems',
+            'receivables.receivablePayment',
+            'pengiriman',
+            'titipTabung',
+        ])
         ->whereDate('created_at', $date)
         ->orderByDesc('created_at')
         ->get([
             'id',
+            'trx_number',
             'customer_id',
             'stock_id',
             'quantity',
             'amount',
             'total',
             'description',
+            'fulfillment_type',
+            'status',
             'item_id',
             'created_by',
             'created_at',
@@ -80,6 +96,9 @@ class TransactionRepository
     public function getOutstandingTransaction()
     {
         return Transaction::with(['customer', 'masterItem'])
+            ->where(function ($query) {
+                $query->whereNull('status')->orWhere('status', '!=', 'VOID');
+            })
             ->whereNot(function ($query) {
                 $query->whereIn('description', ['umum', 'balancing'])
                     ->orWhere('description', 'like', '%done%')

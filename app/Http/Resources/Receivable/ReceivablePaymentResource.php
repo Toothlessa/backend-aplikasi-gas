@@ -15,13 +15,14 @@ class ReceivablePaymentResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'id'             => $this->id,
-            'receivable_id'  => $this->receivable_id,
-            'payment_date'   => $this->payment_date,
-            'amount'         => (int) $this->amount,
-            'payment_method' => $this->payment_method,
-            'description'    => $this->description,
-            'created_at'     => $this->created_at?->format('Y-m-d H:i:s'),
+            'id'                => $this->id,
+            'receivable_id'     => $this->receivable_id,
+            'payment_date'      => $this->payment_date,
+            'amount'            => (int) $this->amount,
+            'payment_method'    => $this->payment_method,
+            'payment_method_id' => $this->payment_method_id,
+            'description'       => $this->description,
+            'created_at'        => $this->created_at?->format('Y-m-d H:i:s'),
         ];
     }
 }

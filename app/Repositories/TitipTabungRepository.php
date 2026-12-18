@@ -14,7 +14,7 @@ class TitipTabungRepository
     public function paginate(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
         $query = TitipTabung::query()
-            ->with(['customer', 'masterItem', 'user'])
+            ->with(['customer', 'masterItem', 'user', 'transaction.receivables'])
             ->orderByDesc('tanggal_titip')
             ->orderByDesc('id');
 
@@ -42,12 +42,19 @@ class TitipTabungRepository
 
     public function findById(int $id): ?TitipTabung
     {
-        return TitipTabung::with(['customer', 'masterItem', 'user', 'pengambilan.user'])->find($id);
+        return TitipTabung::with(['customer', 'masterItem', 'user', 'pengambilan.user', 'transaction.receivables'])->find($id);
     }
 
     public function findByIdForUpdate(int $id): ?TitipTabung
     {
         return TitipTabung::whereKey($id)->lockForUpdate()->first();
+    }
+
+    public function findByTransactionIdForUpdate(int $transactionId): ?TitipTabung
+    {
+        return TitipTabung::where('transaction_id', $transactionId)
+            ->lockForUpdate()
+            ->first();
     }
 
     public function create(array $data): TitipTabung
@@ -105,15 +112,37 @@ class TitipTabungRepository
         return $minDate ? (string) $minDate : null;
     }
 
+    public function getPending(): Collection
+    {
+        return TitipTabung::query()
+            ->with(['customer', 'masterItem', 'transaction.receivables'])
+            ->whereIn('status', [
+                StatusTitipTabung::DITITIPKAN->value,
+                StatusTitipTabung::SEBAGIAN->value,
+            ])
+            ->whereDoesntHave('transaction', function ($query) {
+                $query->where('status', 'VOID');
+            })
+            ->whereColumn('jumlah_diambil', '<', 'jumlah')
+            ->orderBy('tanggal_titip')
+            ->orderBy('id')
+            ->get();
+    }
+
     public function getRingkasan(): Collection
     {
         return DB::table('titip_tabung as tt')
             ->join('master_items as mi', 'mi.id', '=', 'tt.item_id')
+            ->leftJoin('transactions as trx', 'trx.id', '=', 'tt.transaction_id')
             ->whereNull('tt.deleted_at')
             ->whereIn('tt.status', [
                 StatusTitipTabung::DITITIPKAN->value,
                 StatusTitipTabung::SEBAGIAN->value,
             ])
+            ->where(function ($query) {
+                $query->whereNull('trx.id')
+                    ->orWhere('trx.status', '!=', 'VOID');
+            })
             ->select([
                 'tt.item_id',
                 'mi.item_name',

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Transaction;
+use App\Models\StockItem;
 use Tests\TestCase;
 use App\Models\MasterItem;
 use App\Models\Customer;
@@ -64,7 +65,7 @@ class TransactionV2Test extends TestCase
             'description'    => 'Test Description V2',
             'amount'         => 19000,
             'payment_method' => 'CASH',
-            'paid_amount'    => 19000,
+            'paid_amount'    => 19000 * 3,
         ], $override);
     }
 
@@ -274,6 +275,168 @@ class TransactionV2Test extends TestCase
                 ],
             ]
         ]);
+    }
+
+    private function createTransactionViaApi(array $override = []): Transaction
+    {
+        $this->post('/api/transactions/', $this->transactionPayload($override), $this->authHeader())
+            ->assertStatus(201);
+
+        return Transaction::query()->latest('id')->firstOrFail();
+    }
+
+    private function updateTransactionViaApi(Transaction $transaction, array $override = [])
+    {
+        $this->transaction = $transaction;
+
+        return $this->patch(
+            '/api/transactions/' . $transaction->id,
+            $this->transactionUpdatePayload($override),
+            $this->authHeader()
+        );
+    }
+
+    public function testCreateWritesSaleLedgerAndEmptyWarnings()
+    {
+        $response = $this->post('/api/transactions/', $this->transactionPayload(), $this->authHeader())
+            ->assertStatus(201);
+
+        $this->assertSame([], $response->json('warnings'));
+
+        $transaction = Transaction::query()->latest('id')->firstOrFail();
+        $sale = StockItem::query()->latest('id')->firstOrFail();
+
+        $this->assertSame('SALE', $sale->movement_type->value);
+        $this->assertSame(-3, (int) $sale->stock);
+        $this->assertSame((int) $transaction->id, (int) $sale->transaction_id);
+        $this->assertSame((int) $sale->id, (int) $transaction->stock_id);
+        $this->assertNotSame(0, (int) $sale->prev_stock_id);
+    }
+
+    public function testCreateNegativeStockReturnsWarningAndStillSucceeds()
+    {
+        $itemB = MasterItem::query()->where('gas_role', 'EMPTY')->firstOrFail();
+
+        $response = $this->post('/api/transactions/', $this->transactionPayload([
+            'item_id'  => $itemB->id,
+            'quantity' => '3',
+        ]), $this->authHeader())
+            ->assertStatus(201)
+            ->assertJson([
+                'data' => [
+                    'item_id' => $itemB->id,
+                    'quantity' => '3',
+                ],
+            ]);
+
+        $this->assertSame('STOCK_NEGATIVE', $response->json('warnings.0.code'));
+        $this->assertSame($itemB->id, $response->json('warnings.0.item_id'));
+        $this->assertSame(-3, $response->json('warnings.0.stock_after'));
+    }
+
+    public function testUpdateQuantityWritesReversalAndNewSale()
+    {
+        $transaction = $this->createTransactionViaApi();
+        $oldSale = StockItem::query()->findOrFail($transaction->stock_id);
+
+        $this->updateTransactionViaApi($transaction, ['quantity' => '5'])
+            ->assertStatus(200)
+            ->assertJsonPath('warnings', []);
+
+        $oldSale->refresh();
+        $updated = $transaction->fresh();
+
+        $this->assertSame(-3, (int) $oldSale->stock);
+        $this->assertNotSame((int) $oldSale->id, (int) $updated->stock_id);
+
+        $reversal = StockItem::query()->where('movement_type', 'SALE_REVERSAL')->firstOrFail();
+        $newSale = StockItem::query()->findOrFail($updated->stock_id);
+
+        $this->assertSame(3, (int) $reversal->stock);
+        $this->assertSame((int) $oldSale->item_id, (int) $reversal->item_id);
+        $this->assertSame((int) $transaction->id, (int) $reversal->transaction_id);
+        $this->assertSame(-5, (int) $newSale->stock);
+        $this->assertSame('SALE', $newSale->movement_type->value);
+        $this->assertSame((int) $transaction->id, (int) $newSale->transaction_id);
+    }
+
+    public function testUpdateItemWritesReversalOldItemAndSaleNewItem()
+    {
+        $transaction = $this->createTransactionViaApi();
+        $itemB = MasterItem::query()->where('gas_role', 'EMPTY')->firstOrFail();
+
+        $response = $this->updateTransactionViaApi($transaction, [
+            'item_id'  => $itemB->id,
+            'quantity' => '4',
+        ])->assertStatus(200);
+
+        $reversal = StockItem::query()->where('movement_type', 'SALE_REVERSAL')->firstOrFail();
+        $newSale = StockItem::query()->findOrFail($transaction->fresh()->stock_id);
+
+        $this->assertSame((int) $this->masterItem->id, (int) $reversal->item_id);
+        $this->assertSame(3, (int) $reversal->stock);
+        $this->assertSame((int) $itemB->id, (int) $newSale->item_id);
+        $this->assertSame(-4, (int) $newSale->stock);
+
+        $this->assertSame('STOCK_NEGATIVE', $response->json('warnings.0.code'));
+        $this->assertSame($itemB->id, $response->json('warnings.0.item_id'));
+        $this->assertSame(-4, $response->json('warnings.0.stock_after'));
+    }
+
+    public function testUpdateWithoutStockChangeDoesNotAddRows()
+    {
+        $transaction = $this->createTransactionViaApi();
+        $rowCount = StockItem::query()->count();
+        $stockId = (int) $transaction->stock_id;
+
+        $this->updateTransactionViaApi($transaction, [
+            'quantity' => '3',
+            'amount'   => 21000,
+            'description' => 'Hanya ubah nominal',
+            'payment_method' => 'PARTIAL',
+            'paid_amount' => 1000,
+        ])->assertStatus(200)
+        ->assertJsonPath('warnings', []);
+
+        $this->assertSame($rowCount, StockItem::query()->count());
+        $this->assertSame($stockId, (int) $transaction->fresh()->stock_id);
+    }
+
+    public function testStockInvariantAfterCreateAndEdits()
+    {
+        $itemA = $this->masterItem;
+        $itemB = MasterItem::query()->where('gas_role', 'EMPTY')->firstOrFail();
+
+        $initialA = (int) StockItem::query()->where('item_id', $itemA->id)->sum('stock');
+        $initialB = (int) StockItem::query()->where('item_id', $itemB->id)->sum('stock');
+
+        $transaction = $this->createTransactionViaApi();
+
+        $this->updateTransactionViaApi($transaction, ['quantity' => '5'])
+            ->assertStatus(200);
+
+        $this->updateTransactionViaApi($transaction, [
+            'item_id'  => $itemB->id,
+            'quantity' => '4',
+        ])->assertStatus(200);
+
+        $this->updateTransactionViaApi($transaction, [
+            'item_id'  => $itemA->id,
+            'quantity' => '2',
+        ])->assertStatus(200);
+
+        $current = $transaction->fresh();
+
+        $this->assertSame((int) $itemA->id, (int) $current->item_id);
+        $this->assertSame(2, (int) $current->quantity);
+        $this->assertSame(
+            $initialA - 2,
+            (int) StockItem::query()->where('item_id', $itemA->id)->sum('stock')
+        );
+        $this->assertSame(
+            $initialB,
+            (int) StockItem::query()->where('item_id', $itemB->id)->sum('stock')
+        );
     }
 
 }

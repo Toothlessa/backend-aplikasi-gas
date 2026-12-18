@@ -19,8 +19,10 @@ class UserResource extends JsonResource
             'username' => $this->username,
             'email' =>$this->email,
             'phone' => $this->phone,
+            'role' => $this->role,
             'token' =>$this->whenNotNull($this->token),
-            'expiresIn'=>$this->expiresIn,
+            'token_expires_at' => $this->token_expires_at?->toIso8601String(),
+            'expiresIn' => (int) ceil(((int) config('auth.token_ttl_hours', 24)) / 24),
         ];
     }
 

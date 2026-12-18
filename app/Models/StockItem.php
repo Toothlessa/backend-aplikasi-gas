@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\StockMovementType;
 use App\Models\Traits\Blameable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -23,7 +24,17 @@ class StockItem extends Model
         'cogs',
         'selling_price',
         'prev_stock_id',
+        'movement_type',
+        'reason',
+        'transaction_id',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'movement_type' => StockMovementType::class,
+        ];
+    }
 
     public function transaction()
     {

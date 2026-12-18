@@ -37,7 +37,7 @@ class TransactionTest extends TestCase
             'description'   => 'Test Description',
             'amount'        => 19000,
             'payment_method'=> 'CASH',
-            'paid_amount'   => 19000,
+            'paid_amount'   => 19000 * 3,
         ];
 
         $this->post('/api/transactions/', $payload,
@@ -515,7 +515,7 @@ class TransactionTest extends TestCase
                     'total_amount'     => 19000 * 2,
                     'paid_amount'      => 0,
                     'remaining_amount' => 19000 * 2,
-                    'status'           => 'PARTIAL',
+                    'status'           => 'UNPAID',
                     'receivable_items' => [
                         [
                             'item_id'  => $masterItem->id,

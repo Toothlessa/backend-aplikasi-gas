@@ -24,6 +24,10 @@ class AssetOwner extends Model
         'updated_by',
     ];
 
+    protected $casts = [
+        'inactive_date' => 'datetime', // pakai 'date' kalau kolomnya bertipe DATE
+    ];
+
     public function assets(): HasMany
     {
         return $this->hasMany(Asset::class, "owner_id", "id");

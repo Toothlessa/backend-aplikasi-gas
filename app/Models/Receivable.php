@@ -55,7 +55,9 @@ class Receivable extends Model
     protected static function booted()
     {
         static::saving(function ($model) {
-            $model->remaining_amount = $model->total_amount - $model->paid_amount;
+            $model->remaining_amount = strtoupper((string) $model->status) === 'VOID'
+                ? 0
+                : $model->total_amount - $model->paid_amount;
         });
     }
 }

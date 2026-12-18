@@ -29,9 +29,10 @@ class TransactionSeeder extends Seeder
                 'cogs' => 16000,
                 'selling_price' => 19000,
                 'created_by' => $user->id,
+                'movement_type' => 'SALE',
             ]);
             
-            Transaction::create([
+            $transaction = Transaction::create([
                 'stock_id' => $stock->id,
                 'trx_number' => $x.'1',
                 'quantity' => $x,
@@ -43,6 +44,8 @@ class TransactionSeeder extends Seeder
                 'created_by' => $user->id,
                 'created_at' => Carbon::today(),
             ]);
+
+            $stock->update(['transaction_id' => $transaction->id]);
         }
 
         for($i=0; $i<20; $i++){
@@ -53,9 +56,10 @@ class TransactionSeeder extends Seeder
                 'cogs' => 16000,
                 'selling_price' => 19000,
                 'created_by' => $user->id,
+                'movement_type' => 'SALE',
             ]);
 
-            Transaction::create([
+            $transaction = Transaction::create([
                 'quantity' => $i,
                  'trx_number' => $i.'2',
                 'stock_id' => $stock->id,
@@ -67,6 +71,8 @@ class TransactionSeeder extends Seeder
                 'created_by' => $user->id,
                 'created_at' => Carbon::tomorrow(),
             ]);
+
+            $stock->update(['transaction_id' => $transaction->id]);
         }
 
         for($i=0; $i<20; $i++){
@@ -77,9 +83,10 @@ class TransactionSeeder extends Seeder
                 'cogs' => 16000,
                 'selling_price' => 19000,
                 'created_by' => $user->id,
+                'movement_type' => 'SALE',
             ]);
             
-            Transaction::create([
+            $transaction = Transaction::create([
                 'quantity' => $i,
                 'trx_number' => $i.'3',
                 'stock_id' => $stock->id,
@@ -91,6 +98,8 @@ class TransactionSeeder extends Seeder
                 'created_by' => $user->id,
                 'created_at' => Carbon::yesterday(),
             ]);
+
+            $stock->update(['transaction_id' => $transaction->id]);
         }
     }
 }

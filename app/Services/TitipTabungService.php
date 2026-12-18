@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\StatusTitipTabung;
 use App\Models\TitipTabung;
+use App\Models\Transaction;
 use App\Models\User;
 use App\Repositories\TitipTabungRepository;
 use Carbon\Carbon;
@@ -15,7 +16,8 @@ use Illuminate\Support\Facades\DB;
 class TitipTabungService
 {
     public function __construct(
-        protected TitipTabungRepository $repository
+        protected TitipTabungRepository $repository,
+        protected ReceivableService $receivableService
     ) {}
 
     public function list(array $filters = [], int $perPage = 15): LengthAwarePaginator
@@ -56,6 +58,73 @@ class TitipTabungService
 
             return $titipTabung->fresh(['customer', 'masterItem', 'user']);
         });
+    }
+
+    public function createFromTransaction(Transaction $transaction, array $data, ?User $user): TitipTabung
+    {
+        $payload = [
+            'transaction_id' => $transaction->id,
+            'customer_id' => (int) $transaction->customer_id,
+            'item_id' => (int) $transaction->item_id,
+            'jumlah' => (int) $transaction->quantity,
+            'jumlah_diambil' => 0,
+            'tanggal_titip' => Carbon::today('Asia/Jakarta')->toDateString(),
+            'status' => StatusTitipTabung::DITITIPKAN,
+            'biaya' => $data['biaya'] ?? 0,
+            'catatan' => $transaction->description,
+            'user_id' => $user?->id,
+        ];
+
+        $titipTabung = $this->repository->create($payload);
+
+        return $titipTabung->fresh(['customer', 'masterItem', 'user']);
+    }
+
+    public function synchronizeFromTransaction(Transaction $transaction): void
+    {
+        $titipTabung = $this->repository->findByTransactionIdForUpdate((int) $transaction->id);
+
+        if (! $titipTabung) {
+            return;
+        }
+
+        if ($titipTabung->status === StatusTitipTabung::DIBATALKAN) {
+            return;
+        }
+
+        $jumlahDiambil = (int) $titipTabung->jumlah_diambil;
+        $newJumlah = (int) $transaction->quantity;
+
+        if ($jumlahDiambil > 0) {
+            if ((int) $transaction->customer_id !== (int) $titipTabung->customer_id) {
+                $this->throwBusinessError(
+                    'Pelanggan transaksi tidak dapat diubah karena sudah ada pengambilan titip tabung.',
+                    ['customer_id' => ['Pelanggan tidak dapat diubah setelah ada pengambilan titip tabung aktif.']]
+                );
+            }
+
+            if ((int) $transaction->item_id !== (int) $titipTabung->item_id) {
+                $this->throwBusinessError(
+                    'Item transaksi tidak dapat diubah karena sudah ada pengambilan titip tabung.',
+                    ['item_id' => ['Item tidak dapat diubah setelah ada pengambilan titip tabung aktif.']]
+                );
+            }
+
+            if ($newJumlah < $jumlahDiambil) {
+                $this->throwBusinessError(
+                    'Jumlah transaksi tidak boleh kurang dari jumlah tabung yang sudah diambil.',
+                    ['quantity' => ["Jumlah minimal {$jumlahDiambil} sesuai jumlah yang sudah diambil."]]
+                );
+            }
+        }
+
+        $this->repository->update($titipTabung, [
+            'customer_id' => (int) $transaction->customer_id,
+            'item_id' => (int) $transaction->item_id,
+            'jumlah' => $newJumlah,
+            'status' => StatusTitipTabung::fromJumlah($jumlahDiambil, $newJumlah),
+            'catatan' => $transaction->description,
+        ]);
     }
 
     public function update(int $id, array $data): TitipTabung
@@ -188,7 +257,17 @@ class TitipTabungService
                 'status' => $newStatus,
             ]);
 
-            return $updated->fresh(['customer', 'masterItem', 'user', 'pengambilan.user']);
+            if (! empty($data['payment'])) {
+                $this->receivableService->addPaymentForTransaction(
+                    (int) $titipTabung->transaction_id,
+                    array_merge($data['payment'], [
+                        'payment_date' => $tanggalAmbil->toDateString(),
+                    ]),
+                    $user
+                );
+            }
+
+            return $updated->fresh(['customer', 'masterItem', 'user', 'pengambilan.user', 'transaction.receivables']);
         });
     }
 
@@ -278,6 +357,19 @@ class TitipTabungService
     public function ringkasan(): Collection
     {
         return $this->repository->getRingkasan();
+    }
+
+    public function voidForTransaction(int $transactionId): void
+    {
+        $titipTabung = $this->repository->findByTransactionIdForUpdate($transactionId);
+
+        if (! $titipTabung || $titipTabung->status === StatusTitipTabung::VOID) {
+            return;
+        }
+
+        $this->repository->update($titipTabung, [
+            'status' => StatusTitipTabung::VOID,
+        ]);
     }
 
     protected function findLockedByIdOrFail(int $id): TitipTabung

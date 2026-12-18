@@ -6,7 +6,9 @@ use App\Models\CategoryItem;
 use App\Models\Customer;
 use App\Models\MasterItem;
 use App\Models\User;
+use Database\Seeders\PaymentMethodSeeder;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use RuntimeException;
@@ -26,6 +28,13 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
         $this->assertSafeTestDatabase((string) DB::connection()->getDatabaseName());
+        Cache::flush();
+        DB::delete("delete from pengiriman_pemenuhan");
+        DB::delete("delete from pengiriman");
+        DB::delete("delete from titip_tabung_pengambilan");
+        DB::delete("delete from titip_tabung");
+        DB::delete("delete from titip_tabung_pengambilan");
+        DB::delete("delete from titip_tabung");
         DB::delete("delete from users");
         DB::delete("delete from receivable_payments");
         DB::delete("delete from receivable_items");
@@ -38,12 +47,18 @@ abstract class TestCase extends BaseTestCase
         DB::delete("delete from master_items");
         DB::delete("delete from category_items");
         DB::delete("delete from asset_owners");
+        DB::delete("delete from payment_methods");
+
+        $this->seed(PaymentMethodSeeder::class);
 
         User::updateOrCreate([
             'username' => 'hanna',
             'password' => Hash::make('rahasia'),
             'token' => 'tes',
             'email' => 'hana@tes.com',
+            'role' => 'admin',
+            'expiresIn' => 1,
+            'token_expires_at' => now()->addDay(),
         ]);
 
 //         Customer::updateOrCreate([

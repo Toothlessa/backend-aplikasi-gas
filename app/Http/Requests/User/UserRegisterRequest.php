@@ -28,6 +28,7 @@ class UserRegisterRequest extends FormRequest
             'password'  => ['required', 'max:100'],
             'email'     => ['nullable', 'email', 'max:50'],
             'phone'     => ['nullable', 'max:12'],
+            'role'      => ['nullable', 'in:admin,operator'],
         ];
     }
 

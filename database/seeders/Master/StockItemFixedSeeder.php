@@ -23,6 +23,7 @@ class StockItemFixedSeeder extends Seeder
             'cogs' => 16000,
             'selling_price' => 19000,
             'created_by' => $user->id,
+            'movement_type' => 'PURCHASE',
         ]);
     }
 }

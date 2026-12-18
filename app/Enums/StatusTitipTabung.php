@@ -8,6 +8,7 @@ enum StatusTitipTabung: string
     case SEBAGIAN = 'sebagian';
     case SELESAI = 'selesai';
     case DIBATALKAN = 'dibatalkan';
+    case VOID = 'VOID';
 
     /**
      * Turunkan status berdasarkan jumlah_diambil dan jumlah awal.
@@ -60,6 +61,7 @@ enum StatusTitipTabung: string
             self::SEBAGIAN => 'Diambil Sebagian',
             self::SELESAI => 'Selesai',
             self::DIBATALKAN => 'Dibatalkan',
+            self::VOID => 'Void',
         };
     }
 }
